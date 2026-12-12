@@ -192,7 +192,7 @@ pwsh -File Scripts/Publish-Artifacts.ps1
 
 本地打包会先关闭正在运行的 MagicCenterHub，完成后询问是否启动自包含版。如果应用以管理员身份运行，可以使用管理员 PowerShell 打包，也可以先从托盘退出应用。
 
-发布到 GitHub 前，更新项目版本号，并在 [CHANGELOG.md](CHANGELOG.md) 中填写对应日期和版本说明。执行 `pwsh -File Scripts/Publish-Release.ps1 -WhatIf` 可预览发布文案和将要提交的文件。正式执行时，确认后脚本会统一提交所列改动，并一起推送当前分支和版本标签。传入 `-CommitMessage` 可自定义提交说明。登录 GitHub CLI 后，可加 `-WaitForRelease` 等待 GitHub Actions 完成并核对 Release。GitHub Actions 会附上两份 ZIP 制品。
+发布到 GitHub 前，更新项目版本号，并在 [CHANGELOG.md](CHANGELOG.md) 中填写对应日期和版本说明。执行 `pwsh -File Scripts/Publish-Release.ps1 -WhatIf` 可预览发布文案和将要提交的文件。正式执行时，确认后脚本会统一提交所列改动，并一起推送当前分支和版本标签。已有同名标签会重建到本次发布提交。传入 `-CommitMessage` 可自定义提交说明。登录 GitHub CLI 后，可加 `-WaitForRelease` 等待 GitHub Actions 完成并核对 Release。GitHub Actions 会附上两份 ZIP 制品。
 
 ## 命名管道协议
 

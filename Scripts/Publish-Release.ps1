@@ -31,6 +31,17 @@ function Invoke-Gh {
     $result
 }
 
+function Get-ReleaseRun {
+    param([string]$Commit)
+
+    $runs = Invoke-Gh -Arguments @(
+        'run', 'list', '--repo', $githubRepo, '--workflow', 'publish.yml',
+        '--commit', $Commit, '--event', 'push', '--limit', '20',
+        '--json', 'databaseId,headBranch,status,conclusion'
+    ) | ConvertFrom-Json
+    $runs | Where-Object { $_.headBranch -ceq $tag } | Select-Object -First 1
+}
+
 $versionOutput = & dotnet msbuild $project -nologo -getProperty:Version -p:Configuration=Release
 if ($LASTEXITCODE -ne 0) {
     throw '无法读取项目版本。'
@@ -59,7 +70,11 @@ if ($WaitForRelease) {
 }
 
 $status = @(Invoke-Git -Arguments @('status', '--porcelain=v1', '--untracked-files=all'))
-$hasLocalTag = [bool](Invoke-Git -Arguments @('tag', '--list', $tag))
+$previousLocalTag = ''
+if (Invoke-Git -Arguments @('tag', '--list', $tag)) {
+    $previousLocalTag = Invoke-Git -Arguments @('rev-parse', $tagRef)
+    Write-Host "本地同名标签 $tag 将重建。"
+}
 
 $description = '推送分支与发布标签'
 if ($status.Count -gt 0) {
@@ -71,18 +86,17 @@ if ($status.Count -gt 0) {
     $description = '提交所列改动并推送分支与发布标签'
 }
 
-if (-not $PSCmdlet.ShouldProcess("$Remote/$branch 与 $tag", $description)) {
+if (-not $PSCmdlet.ShouldProcess("$Remote/$branch 与 $tag", "$description，替换已有的同名标签")) {
     return
 }
 
 if ($status.Count -gt 0 -and (Invoke-Git -Arguments @('diff', '--name-only', '--diff-filter=U'))) {
     throw '请先解决合并冲突，再执行发布。'
 }
-if ($hasLocalTag) {
-    throw "本地已存在 $tag。请核对现有标签或更新项目版本。"
-}
-if (Invoke-Git -Arguments @('ls-remote', '--tags', $Remote, $tagRef)) {
-    throw "远程已存在 $tag。请在项目文件中更新版本。"
+$remoteTagLine = Invoke-Git -Arguments @('ls-remote', '--refs', '--tags', $pushUrl, $tagRef)
+$previousRemoteTag = ([string]$remoteTagLine -split '\s+', 2)[0]
+if ($previousRemoteTag) {
+    Write-Host "远程同名标签 $Remote/$tag 将更新。"
 }
 if ($WaitForRelease) {
     Invoke-Gh -Arguments @('auth', 'status', '--hostname', 'github.com') | Out-Null
@@ -93,14 +107,24 @@ if ($status.Count -gt 0) {
     Invoke-Git -Arguments @('commit', '-m', $CommitMessage) | Out-Host
 }
 $commit = Invoke-Git -Arguments @('rev-parse', 'HEAD')
-Invoke-Git -Arguments @('tag', '-a', $tag, '-m', $tag)
+$previousRunId = 0L
+if ($WaitForRelease -and $previousRemoteTag) {
+    $previousRunId = [long](Get-ReleaseRun -Commit $commit).databaseId
+}
+
+Invoke-Git -Arguments @('tag', '-f', '-a', $tag, '-m', $tag, $commit) | Out-Host
+$newTag = Invoke-Git -Arguments @('rev-parse', $tagRef)
 try {
     $branchRef = "refs/heads/$branch"
-    Invoke-Git -Arguments @('push', '--atomic', $Remote, $branchRef, $tagRef) | Out-Host
+    $lease = "--force-with-lease=${tagRef}:$previousRemoteTag"
+    Invoke-Git -Arguments @('push', '--atomic', $lease, $Remote, $branchRef, $tagRef) | Out-Host
 }
 catch {
-    if (-not (Invoke-Git -Arguments @('ls-remote', '--tags', $Remote, $tagRef))) {
-        Invoke-Git -Arguments @('tag', '-d', $tag) | Out-Null
+    if ($previousLocalTag) {
+        Invoke-Git -Arguments @('update-ref', $tagRef, $previousLocalTag, $newTag) | Out-Null
+    }
+    else {
+        Invoke-Git -Arguments @('update-ref', '-d', $tagRef, $newTag) | Out-Null
     }
     throw
 }
@@ -109,13 +133,8 @@ Write-Host "已推送 $tag，GitHub Actions 将构建发布制品。"
 if ($WaitForRelease) {
     $deadline = [DateTime]::UtcNow.AddMinutes(20)
     do {
-        $runs = Invoke-Gh -Arguments @(
-            'run', 'list', '--repo', $githubRepo, '--workflow', 'publish.yml',
-            '--commit', $commit, '--event', 'push', '--limit', '20',
-            '--json', 'databaseId,headBranch,status,conclusion'
-        ) | ConvertFrom-Json
-        $run = $runs | Where-Object { $_.headBranch -ceq $tag } | Select-Object -First 1
-        if ($run.status -eq 'completed') {
+        $run = Get-ReleaseRun -Commit $commit
+        if ($run.databaseId -gt $previousRunId -and $run.status -eq 'completed') {
             if ($run.conclusion -ne 'success') {
                 throw "发布工作流 $($run.databaseId) 结束，状态 $($run.conclusion)。"
             }

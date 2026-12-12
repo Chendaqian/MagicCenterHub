@@ -1,4 +1,4 @@
-.0namespace MagicCenterHub.Models;
+namespace MagicCenterHub.Models;
 
 /// <summary>
 /// 硬件监控数据模型，包含 CPU/GPU/内存/电池/磁盘/网络的实时指标

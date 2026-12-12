@@ -1,4 +1,4 @@
-1namespace MagicCenterHub.Models;
+namespace MagicCenterHub.Models;
 
 /// <summary>
 /// 应用配置模型
