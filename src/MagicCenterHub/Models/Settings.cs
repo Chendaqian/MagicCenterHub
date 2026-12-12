@@ -1,4 +1,4 @@
-namespace MagicCenterHub.Models;
+1namespace MagicCenterHub.Models;
 
 /// <summary>
 /// 应用配置模型
@@ -31,7 +31,7 @@ public class Settings
     public double GpuMaxTempC { get; set; } = 95;
 
     /// <summary>
-    /// HWiNFO 采集间隔（毫秒）
+    /// 硬件采集间隔（毫秒）
     /// </summary>
     public int PollIntervalMs { get; set; } = 3000;
 
@@ -54,11 +54,6 @@ public class Settings
     /// LED 灯效空闲恢复时间（秒）。灯效改变后经过此时间自动恢复为 DefaultLedMode。0 表示不自动恢复
     /// </summary>
     public int LedIdleRestoreSeconds { get; set; } = 600;
-
-    /// <summary>
-    /// HWiNFO 可执行文件路径，留空时自动识别
-    /// </summary>
-    public string HwInfoExecutablePath { get; set; } = string.Empty;
 }
 
 /// <summary>

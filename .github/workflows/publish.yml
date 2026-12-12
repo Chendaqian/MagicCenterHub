@@ -3,8 +3,8 @@ name: Build and Publish
 on:
   push:
     tags:
-      - 'v*'  # 只在推送 v 开头的 tag 时触发
-  workflow_dispatch:  # 支持手动触发
+      - 'v*'
+  workflow_dispatch:
 
 jobs:
   build:
@@ -15,58 +15,49 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
 
-      - name: Restore dependencies
-        run: dotnet restore src/MagicCenterHub
-
-      - name: Build
-        run: dotnet build src/MagicCenterHub --configuration Release --no-restore
-
-      - name: Publish
-        run: dotnet publish src/MagicCenterHub --configuration Release --no-restore --output ./publish
-
-      - name: Remove PDB
-        run: Remove-Item publish/*.pdb -Force
-
-      - name: Package
-        run: Compress-Archive -Path publish/* -DestinationPath MagicCenterHub.zip
-
-      - name: Generate release notes
-        id: release_notes
+      - name: Publish and package
         shell: pwsh
+        env:
+          TAG_NAME: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $currentTag = '${{ github.ref_name }}'
-          $previousTag = @(git tag --sort=-version:refname | Where-Object { $_ -ne $currentTag } | Select-Object -First 1)
-
-          if ($previousTag) {
-            $commitLines = @(git log "$previousTag..$currentTag" --pretty=format:'- %s (`%h`)')
+          $versionOutput = & dotnet msbuild src/MagicCenterHub/MagicCenterHub.csproj -nologo -getProperty:Version -p:Configuration=Release
+          if ($LASTEXITCODE -ne 0) {
+            throw '无法读取项目版本。'
           }
-          else {
-            $commitLines = @(git log $currentTag --pretty=format:'- %s (`%h`)')
+          $version = ($versionOutput | Out-String).Trim()
+          if ($env:TAG_NAME -and $env:TAG_NAME -cne "v$version") {
+            throw "标签 $env:TAG_NAME 与项目版本 v$version 不一致。"
+          }
+          if ($env:TAG_NAME) {
+            & ./Scripts/Get-ReleaseNotes.ps1 -Version $version |
+                Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'MagicCenterHub-release-notes.md') -Encoding UTF8
+          }
+          & ./Scripts/Publish-Artifacts.ps1 -Version $version
+          foreach ($variant in 'self-contained', 'framework') {
+            $name = "MagicCenterHub-v$version-win-x64-$variant"
+            Compress-Archive -LiteralPath "release/$name" -DestinationPath "release/$name.zip"
           }
 
-          if ($commitLines.Count -eq 0) {
-            $commitLines = @('- 无提交记录')
-          }
-
-          $notes = @('## 变更内容', '') + $commitLines
-          $delimiter = "RELEASE_NOTES_$([guid]::NewGuid().ToString('N'))"
-          @("body<<$delimiter"; ($notes -join "`n"); $delimiter) |
-              Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: Upload build artifacts
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: MagicCenterHub-win-x64
+          path: release/*.zip
+          if-no-files-found: error
 
       - name: Create Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          files: MagicCenterHub.zip
+          files: release/*.zip
+          fail_on_unmatched_files: true
           name: ${{ github.ref_name }}
-          body: ${{ steps.release_notes.outputs.body }}
+          body_path: ${{ runner.temp }}/MagicCenterHub-release-notes.md

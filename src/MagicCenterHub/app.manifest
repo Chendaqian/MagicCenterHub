@@ -4,7 +4,7 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- 需要管理员权限以访问 HWiNFO 全局共享内存 Global\HWiNFO_SENS_SM2 -->
+        <!-- LibreHardwareMonitor 通过 PawnIO 读取处理器和核显温度。 -->
         <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
       </requestedPrivileges>
     </security>

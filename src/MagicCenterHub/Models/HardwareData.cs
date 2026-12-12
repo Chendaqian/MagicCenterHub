@@ -1,9 +1,9 @@
-namespace MagicCenterHub.Models;
+.0namespace MagicCenterHub.Models;
 
 /// <summary>
 /// 硬件监控数据模型，包含 CPU/GPU/内存/电池/磁盘/网络的实时指标
 /// </summary>
-/// <remark>每个指标都有对应的 Valid 标记，数据来源（HWiNFO）未提供时 Valid 为 false</remark>
+/// <remark>每个指标都有对应的 Valid 标记，传感器未提供时 Valid 为 false</remark>
 public class HardwareData
 {
     /// <summary>

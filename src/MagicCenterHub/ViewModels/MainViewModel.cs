@@ -22,7 +22,6 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     private LedMode _currentLedMode = LedMode.BothOff;
     private ILedEffect _ledEffect;
     private DateTime _ledStartTime = DateTime.Now;
-    private bool _hwInfoConnected;
     private DispatcherTimer? _ledIdleTimer;
 
     // LED 颜色
@@ -76,10 +75,10 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
     private string _netDownText = "N/A";
 
-    // HWiNFO 连接状态
-    private string _hwInfoStatusText = "HWiNFO64...";
+    // 采集状态
+    private string _monitorStatusText = "采集中";
 
-    private Brush _hwInfoStatusColor = WarningBrush;
+    private Brush _monitorStatusColor = WarningBrush;
 
     /// <summary>
     /// 属性变化事件
@@ -118,6 +117,9 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public void UpdateHardwareData(HardwareData data)
     {
         _hwData = data;
+        bool ready = data.CpuTempValid && data.GpuTempValid && data.GpuFreqValid;
+        MonitorStatusText = ready ? "LHM" : "部分缺失";
+        MonitorStatusColor = ready ? HealthyBrush : WarningBrush;
 
         if (data.CpuUsageValid) // CPU
         {
@@ -220,7 +222,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         }
         else
         {
-            BatteryText = "0.00 W";
+            BatteryText = "N/A";
             BatteryPercent = 0;
         }
         BatteryColor = GetBrushForValue(data.BatteryWatt, 30, 60);
@@ -233,24 +235,6 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         // 网络
         NetUpText = data.NetValid ? FormatBytesPerSec(data.NetUpBps) : "N/A";
         NetDownText = data.NetValid ? FormatBytesPerSec(data.NetDownBps) : "N/A";
-    }
-
-    /// <summary>
-    /// 更新 HWiNFO 连接状态显示
-    /// </summary>
-    public void UpdateHwInfoStatus(bool connected)
-    {
-        _hwInfoConnected = connected;
-        if (connected)
-        {
-            HwInfoStatusText = "HWiNFO64";
-            HwInfoStatusColor = HealthyBrush;
-        }
-        else
-        {
-            HwInfoStatusText = "HWiNFO64";
-            HwInfoStatusColor = WarningBrush;
-        }
     }
 
     /// <summary>
@@ -650,21 +634,21 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
-    /// HWiNFO 连接状态文本
+    /// 采集状态文本
     /// </summary>
-    public string HwInfoStatusText
+    public string MonitorStatusText
     {
-        get => _hwInfoStatusText;
-        set => SetProperty(ref _hwInfoStatusText, value, nameof(HwInfoStatusText));
+        get => _monitorStatusText;
+        set => SetProperty(ref _monitorStatusText, value, nameof(MonitorStatusText));
     }
 
     /// <summary>
-    /// HWiNFO 连接状态颜色
+    /// 采集状态颜色
     /// </summary>
-    public Brush HwInfoStatusColor
+    public Brush MonitorStatusColor
     {
-        get => _hwInfoStatusColor;
-        set => SetProperty(ref _hwInfoStatusColor, value, nameof(HwInfoStatusColor));
+        get => _monitorStatusColor;
+        set => SetProperty(ref _monitorStatusColor, value, nameof(MonitorStatusColor));
     }
 
     /// <summary>

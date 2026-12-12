@@ -1,0 +1,270 @@
+diff --git a/LibreHardwareMonitorLib/Hardware/Cpu/IntelCpu.cs b/LibreHardwareMonitorLib/Hardware/Cpu/IntelCpu.cs
+index 972b6cf..6b34376 100644
+--- a/LibreHardwareMonitorLib/Hardware/Cpu/IntelCpu.cs
++++ b/LibreHardwareMonitorLib/Hardware/Cpu/IntelCpu.cs
+@@ -532,6 +532,10 @@ internal sealed class IntelCpu : GenericCpu
+ 
+     public float EnergyUnitsMultiplier { get; }
+ 
++    internal float? PantherLakeTjMax => _microArchitecture == MicroArchitecture.PantherLake
++        ? _packageTemperature?.Parameters[0].DefaultValue
++        : null;
++
+     private float[] Floats(float f)
+     {
+         float[] result = new float[_coreCount];
+diff --git a/LibreHardwareMonitorLib/Hardware/Gpu/IntelIntegratedGpu.cs b/LibreHardwareMonitorLib/Hardware/Gpu/IntelIntegratedGpu.cs
+index a792320..40c6f9b 100644
+--- a/LibreHardwareMonitorLib/Hardware/Gpu/IntelIntegratedGpu.cs
++++ b/LibreHardwareMonitorLib/Hardware/Gpu/IntelIntegratedGpu.cs
+@@ -23,6 +23,9 @@ internal class IntelIntegratedGpu : GenericGpu
+     private readonly Sensor _powerSensor;
+     private readonly Sensor _sharedMemoryUsage;
+     private readonly Sensor _gtCoresTemperature;
++    private readonly IntPtr _temperatureHandle;
++    private readonly PawnIo.PawnIo _mchBar;
++    private readonly float _gtTjMax;
+     private readonly Sensor _gpuClockFrequency;
+     private readonly Sensor _gpuVoltage;
+ 
+@@ -42,14 +45,11 @@ internal class IntelIntegratedGpu : GenericGpu
+         _deviceId = deviceId;
+ 
+         _igclHandle = FindIgclHandle();
++        _gtCoresTemperature = new Sensor("GPU Core", 0, SensorType.Temperature, this, settings);
+ 
+         if (_igclHandle.HasValue && TryReadTelemetry(_igclHandle.Value, out IntelGcl.ctl_power_telemetry_t probeTelemetry))
+         {
+-            if (probeTelemetry.gpuCurrentTemperature.bSupported)
+-            {
+-                _gtCoresTemperature = new Sensor("GPU Core", 0, SensorType.Temperature, this, settings);
+-                ActivateSensor(_gtCoresTemperature);
+-            }
++            UpdateTemperature(probeTelemetry.gpuCurrentTemperature);
+ 
+             if (probeTelemetry.gpuCurrentClockFrequency.bSupported)
+             {
+@@ -64,6 +64,18 @@ internal class IntelIntegratedGpu : GenericGpu
+             }
+         }
+ 
++        if (_igclHandle.HasValue && !_gtCoresTemperature.Value.HasValue)
++            _temperatureHandle = IntelGcl.FindGpuTemperatureSensor(_igclHandle.Value);
++
++        if (!_gtCoresTemperature.Value.HasValue && _temperatureHandle == IntPtr.Zero &&
++            intelCpu.PantherLakeTjMax is float tjMax && tjMax > 0 &&
++            deviceId.IndexOf(@"VEN_8086&DEV_B080&", StringComparison.OrdinalIgnoreCase) >= 0)
++        {
++            _gtTjMax = tjMax;
++            _mchBar = PawnIo.PawnIo.LoadModuleFromResource(typeof(IntelIntegratedGpu).Assembly, "LibreHardwareMonitor.Resources.PawnIo.IntelMCHBAR.bin");
++            UpdateTemperature(default);
++        }
++
+         int memorySensorIndex = 0;
+ 
+         if (deviceInfo.GpuDedicatedLimit > 0)
+@@ -112,22 +124,25 @@ internal class IntelIntegratedGpu : GenericGpu
+     public override void Update()
+     {
+         // Update IGCL telemetry (temperature, clock, voltage).
+-        if (_igclHandle.HasValue && (_gtCoresTemperature != null || _gpuClockFrequency != null || _gpuVoltage != null))
++        if (_igclHandle.HasValue)
+         {
+             if (TryReadTelemetry(_igclHandle.Value, out IntelGcl.ctl_power_telemetry_t telemetry))
+             {
+-                UpdateSensorFromTelemetry(telemetry.gpuCurrentTemperature, _gtCoresTemperature);
++                UpdateTemperature(telemetry.gpuCurrentTemperature);
+                 UpdateSensorFromTelemetry(telemetry.gpuCurrentClockFrequency, _gpuClockFrequency);
+                 UpdateSensorFromTelemetry(telemetry.gpuVoltage, _gpuVoltage);
+             }
+             else
+             {
+-                if (_gtCoresTemperature != null) _gtCoresTemperature.Value = null;
++                UpdateTemperature(default);
+                 if (_gpuClockFrequency != null) _gpuClockFrequency.Value = null;
+                 if (_gpuVoltage != null) _gpuVoltage.Value = null;
+             }
+         }
+ 
++        else if (_mchBar != null)
++            UpdateTemperature(default);
++
+         if (D3DDisplayDevice.GetDeviceInfoByIdentifier(_deviceId, out D3DDisplayDevice.D3DDeviceInfo deviceInfo))
+         {
+             if (_dedicatedMemoryUsage != null)
+@@ -183,6 +198,7 @@ internal class IntelIntegratedGpu : GenericGpu
+     {
+         base.Close();
+         _pawnModule.Close();
++        _mchBar?.Close();
+     }
+ 
+     private static bool TryReadTelemetry(IntelGcl.ctl_device_adapter_handle_t handle, out IntelGcl.ctl_power_telemetry_t telemetry)
+@@ -199,6 +215,35 @@ internal class IntelIntegratedGpu : GenericGpu
+         return result == (int)IntelGcl.ctl_result_t.CTL_RESULT_SUCCESS;
+     }
+ 
++    private void UpdateTemperature(IntelGcl.ctl_oc_telemetry_item_t item)
++    {
++        double value = item.bSupported && item.units == IntelGcl.ctl_units_t.CTL_UNITS_TEMPERATURE_CELSIUS
++            ? GetTelemetryValue(item)
++            : double.NaN;
++        if (!IsValidTemperature(value) && _temperatureHandle != IntPtr.Zero &&
++            IntelGcl.ctlTemperatureGetState(_temperatureHandle, out double reading) == 0)
++            value = reading;
++
++        if (!IsValidTemperature(value) && _mchBar?.IsLoaded == true)
++        {
++            // THERM_STATUS_GT: bit 31 validates the GT-specific distance to TjMax in bits 23:16.
++            long[] status = _mchBar.Execute("ioctl_read_dword", [0x59C0], 1);
++            if (status.Length == 1 && (status[0] & 0x80000000L) != 0)
++                value = _gtTjMax - ((status[0] >> 16) & 0xFF);
++        }
++
++        if (!IsValidTemperature(value))
++        {
++            _gtCoresTemperature.Value = null;
++            return;
++        }
++
++        _gtCoresTemperature.Value = (float)value;
++        ActivateSensor(_gtCoresTemperature);
++    }
++
++    private static bool IsValidTemperature(double value) => value > 0 && value < 200;
++
+     private static void UpdateSensorFromTelemetry(IntelGcl.ctl_oc_telemetry_item_t telemetryItem, Sensor sensor)
+     {
+         if (sensor == null)
+diff --git a/LibreHardwareMonitorLib/Interop/IntelGcl.cs b/LibreHardwareMonitorLib/Interop/IntelGcl.cs
+index c0ae267..b400916 100644
+--- a/LibreHardwareMonitorLib/Interop/IntelGcl.cs
++++ b/LibreHardwareMonitorLib/Interop/IntelGcl.cs
+@@ -184,6 +184,18 @@ internal static class IntelGcl
+     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+     public static extern int ctlPowerTelemetryGet(ctl_device_adapter_handle_t hDeviceHandle, ref ctl_power_telemetry_t pTelemetryInfo);
+ 
++    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
++    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
++    private static extern int ctlEnumTemperatureSensors(ctl_device_adapter_handle_t adapter, ref uint count, [Out] IntPtr[] handles);
++
++    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
++    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
++    private static extern int ctlTemperatureGetProperties(IntPtr handle, ref ctl_temp_properties_t properties);
++
++    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
++    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
++    public static extern int ctlTemperatureGetState(IntPtr handle, out double temperature);
++
+     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+     public static extern int ctlEnumFans(ctl_device_adapter_handle_t hDAhandle, ref uint pCount, [Out] ctl_fan_handle_t[] phFan);
+@@ -224,6 +236,34 @@ internal static class IntelGcl
+         return false;
+     }
+ 
++    public static IntPtr FindGpuTemperatureSensor(ctl_device_adapter_handle_t adapter)
++    {
++        if (!GclMethodExists(nameof(ctlEnumTemperatureSensors)) ||
++            !GclMethodExists(nameof(ctlTemperatureGetProperties)) ||
++            !GclMethodExists(nameof(ctlTemperatureGetState)))
++            return IntPtr.Zero;
++
++        uint count = 0;
++        if (ctlEnumTemperatureSensors(adapter, ref count, null) != 0 || count == 0 || count > MAX_DEVICES)
++            return IntPtr.Zero;
++
++        IntPtr[] handles = new IntPtr[count];
++        if (ctlEnumTemperatureSensors(adapter, ref count, handles) != 0)
++            return IntPtr.Zero;
++
++        foreach (IntPtr handle in handles)
++        {
++            if (handle == IntPtr.Zero)
++                continue;
++
++            ctl_temp_properties_t properties = new() { Size = (uint)Marshal.SizeOf<ctl_temp_properties_t>() };
++            if (ctlTemperatureGetProperties(handle, ref properties) == 0 && properties.type == CTL_TEMP_SENSORS_GPU)
++                return handle;
++        }
++
++        return IntPtr.Zero;
++    }
++
+     public static bool Initialize()
+     {
+         if (!IsAvailable)
+@@ -467,9 +507,21 @@ internal static class IntelGcl
+         public ulong build_number;
+     }
+ 
++    private const uint CTL_TEMP_SENSORS_GPU = 1;
++
++    [StructLayout(LayoutKind.Sequential)]
++    private struct ctl_temp_properties_t
++    {
++        public uint Size;
++        public byte Version;
++        public uint type;
++        public double maxTemperature;
++    }
++
+     [StructLayout(LayoutKind.Sequential)]
+     public struct ctl_oc_telemetry_item_t
+     {
++        [MarshalAs(UnmanagedType.I1)]
+         public bool bSupported;
+         public ctl_units_t units;
+         public ctl_data_type_t type;
+@@ -479,6 +531,7 @@ internal static class IntelGcl
+     [StructLayout(LayoutKind.Sequential)]
+     public struct ctl_psu_info_t
+     {
++        [MarshalAs(UnmanagedType.I1)]
+         public bool bSupported;
+         public ctl_psu_type_t psuType;
+         public ctl_oc_telemetry_item_t energyCounter;
+@@ -498,10 +551,15 @@ internal static class IntelGcl
+         public ctl_oc_telemetry_item_t globalActivityCounter;
+         public ctl_oc_telemetry_item_t renderComputeActivityCounter;
+         public ctl_oc_telemetry_item_t mediaActivityCounter;
++        [MarshalAs(UnmanagedType.I1)]
+         public bool gpuPowerLimited;
++        [MarshalAs(UnmanagedType.I1)]
+         public bool gpuTemperatureLimited;
++        [MarshalAs(UnmanagedType.I1)]
+         public bool gpuCurrentLimited;
++        [MarshalAs(UnmanagedType.I1)]
+         public bool gpuVoltageLimited;
++        [MarshalAs(UnmanagedType.I1)]
+         public bool gpuUtilizationLimited;
+         public ctl_oc_telemetry_item_t vramEnergyCounter;
+         public ctl_oc_telemetry_item_t vramVoltage;
+@@ -510,10 +568,15 @@ internal static class IntelGcl
+         public ctl_oc_telemetry_item_t vramReadBandwidthCounter;
+         public ctl_oc_telemetry_item_t vramWriteBandwidthCounter;
+         public ctl_oc_telemetry_item_t vramCurrentTemperature;
++        [MarshalAs(UnmanagedType.I1)]
+         public bool vramPowerLimited;
++        [MarshalAs(UnmanagedType.I1)]
+         public bool vramTemperatureLimited;
++        [MarshalAs(UnmanagedType.I1)]
+         public bool vramCurrentLimited;
++        [MarshalAs(UnmanagedType.I1)]
+         public bool vramVoltageLimited;
++        [MarshalAs(UnmanagedType.I1)]
+         public bool vramUtilizationLimited;
+         public ctl_oc_telemetry_item_t totalCardEnergyCounter;
+ 
+diff --git a/LibreHardwareMonitorLib/LibreHardwareMonitorLib.csproj b/LibreHardwareMonitorLib/LibreHardwareMonitorLib.csproj
+index f382ef3..abc505e 100644
+--- a/LibreHardwareMonitorLib/LibreHardwareMonitorLib.csproj
++++ b/LibreHardwareMonitorLib/LibreHardwareMonitorLib.csproj
+@@ -63,6 +63,7 @@
+     <EmbeddedResource Include="Resources\PawnIo\AMDFamily10.bin" />
+     <EmbeddedResource Include="Resources\PawnIo\AMDFamily17.bin" />
+     <EmbeddedResource Include="Resources\PawnIo\IntelMSR.bin" />
++    <EmbeddedResource Include="Resources\PawnIo\IntelMCHBAR.bin" />
+     <EmbeddedResource Include="Resources\PawnIo\IsaBridgeEC.bin" />
+     <EmbeddedResource Include="Resources\PawnIo\LpcACPIEC.bin" />
+     <EmbeddedResource Include="Resources\PawnIo\LpcCrOSEC.bin" />

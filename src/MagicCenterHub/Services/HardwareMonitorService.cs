@@ -1,79 +1,88 @@
 using MagicCenterHub.Models;
+using Microsoft.Win32;
+using System.Diagnostics;
+using System.Windows.Threading;
 
 namespace MagicCenterHub.Services;
 
 /// <summary>
-/// 硬件监控服务，定时从 HWiNFO 采集硬件数据
+/// 在后台串行采集硬件数据，并在界面线程发布快照。
 /// </summary>
-public class HardwareMonitorService : IDisposable
+public sealed class HardwareMonitorService : IDisposable
 {
-    private readonly HwInfoProvider _hwInfo = new();
-    private System.Windows.Threading.DispatcherTimer? _timer;
-    private bool _isConnected;
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+    private PeriodicTimer? _timer;
+    private Task? _worker;
+    private int _restartRequested;
 
-    /// <summary>
-    /// 硬件数据更新时触发
-    /// </summary>
     public event Action<HardwareData>? DataUpdated;
 
-    /// <summary>
-    /// HWiNFO 连接状态变化时触发
-    /// </summary>
-    public event Action<bool>? ConnectionChanged;
-
-    /// <summary>
-    /// 启动定时采集
-    /// </summary>
-    /// <param name="intervalMs">采集间隔（毫秒），最小 500</param>
     public void Start(int intervalMs = 3000)
     {
-        TryConnect();
-        _timer = new System.Windows.Threading.DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(Math.Max(500, intervalMs))
-        };
-        _timer.Tick += OnTick;
-        _timer.Start();
+        if (_timer != null)
+            return;
+
+        PeriodicTimer timer = new(TimeSpan.FromMilliseconds(Math.Max(500, intervalMs)));
+        _timer = timer;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        _worker = Task.Run(() => PollAsync(timer));
     }
 
-    /// <summary>
-    /// 动态更新采集间隔
-    /// </summary>
-    /// <param name="intervalMs">新的采集间隔（毫秒），最小 500</param>
     public void UpdateInterval(int intervalMs)
     {
         if (_timer != null)
-            _timer.Interval = TimeSpan.FromMilliseconds(Math.Max(500, intervalMs));
+            _timer.Period = TimeSpan.FromMilliseconds(Math.Max(500, intervalMs));
     }
 
-    private void TryConnect()
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs args)
     {
-        bool wasConnected = _isConnected;
-        _isConnected = _hwInfo.TryConnect();
-        if (wasConnected != _isConnected)
-            ConnectionChanged?.Invoke(_isConnected);
+        if (args.Mode == PowerModes.Resume)
+            Interlocked.Exchange(ref _restartRequested, 1);
     }
 
-    private void OnTick(object? sender, EventArgs e)
+    private async Task PollAsync(PeriodicTimer timer)
     {
-        if (!_isConnected)
+        LibreHardwareProvider? provider = null;
+        try
         {
-            TryConnect();
-            if (!_isConnected)
-                return;
-        }
+            do
+            {
+                HardwareData snapshot;
+                try
+                {
+                    if (Interlocked.Exchange(ref _restartRequested, 0) != 0)
+                    {
+                        provider?.Dispose();
+                        provider = null;
+                    }
+                    provider ??= new LibreHardwareProvider();
+                    snapshot = provider.Read();
+                }
+                catch (Exception error)
+                {
+                    Trace.TraceWarning($"硬件采集失败：{error.Message}");
+                    snapshot = new HardwareData();
+                }
 
-        HardwareData data = _hwInfo.Read();
-        DataUpdated?.Invoke(data);
+                _ = _dispatcher.InvokeAsync(() =>
+                {
+                    if (_timer == timer)
+                        DataUpdated?.Invoke(snapshot);
+                });
+            }
+            while (await timer.WaitForNextTickAsync());
+        }
+        finally
+        {
+            provider?.Dispose();
+        }
     }
 
-    /// <summary>
-    /// 停止采集并释放资源
-    /// </summary>
     public void Dispose()
     {
-        _timer?.Stop();
-        _hwInfo.Dispose();
-        GC.SuppressFinalize(this);
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        _timer?.Dispose();
+        _timer = null;
+        _worker?.GetAwaiter().GetResult();
     }
 }

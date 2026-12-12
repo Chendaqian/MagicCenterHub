@@ -3,7 +3,6 @@ using MagicCenterHub.Services;
 using Microsoft.Win32;
 using System.Diagnostics;
 using System.IO;
-using System.Text;
 using System.Windows;
 using System.Windows.Shell;
 using Drawing = System.Drawing;
@@ -26,8 +25,6 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        // 注册 CodePages 编码提供程序（支持 GBK 等编码）
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         // 命令行参数处理
         if (e.Args.Length > 0)
         {
@@ -314,7 +311,6 @@ public partial class App : Application
         SettingsWindow settingsWindow = new SettingsWindow(_mainWindow.Settings,
             onSaved: newSettings => _mainWindow.ApplySettings(newSettings),
             onPresetsChanged: () => RefreshTrayMenu(),
-            onRestartRequested: RestartApp,
             onLedModeTest: mode => _mainWindow.ViewModel.SetLedMode(mode));
         settingsWindow.Show();
     }

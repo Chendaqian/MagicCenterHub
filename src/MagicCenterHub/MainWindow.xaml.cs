@@ -59,14 +59,7 @@ public partial class MainWindow : Window
         RestoreWindowPosition();
 
         // 硬件采集
-        _hwMonitor.DataUpdated += data =>
-        {
-            _viewModel.UpdateHardwareData(data);
-        };
-        _hwMonitor.ConnectionChanged += connected =>
-        {
-            Dispatcher.Invoke(() => _viewModel.UpdateHwInfoStatus(connected));
-        };
+        _hwMonitor.DataUpdated += _viewModel.UpdateHardwareData;
         _hwMonitor.Start(_settings.PollIntervalMs);
 
         // 命名管道

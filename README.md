@@ -6,7 +6,7 @@
 
 A Windows desktop monitoring widget with real-time hardware metrics and Claude Code hook LED indicator.
 
-[中文文档](https://github.com/Chendaqian/MagicCenterHub/blob/master/README.zh-CN.md)
+[中文文档](https://github.com/Chendaqian/MagicCenterHub/blob/master/README.zh-CN.md) · [User guide / Wiki](wiki/wiki.md)
 
 [![.NET 8](https://img.shields.io/badge/.NET-8-blue)](https://dotnet.microsoft.com/)
 [![WPF](https://img.shields.io/badge/UI-WPF-purple)](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/)
@@ -24,8 +24,8 @@ A Windows desktop monitoring widget with real-time hardware metrics and Claude C
 
 
 ### Hardware Monitoring
-- **CPU** — Usage, Temperature
-- **GPU** — Usage, Temperature
+- **CPU** — Usage, package temperature, highest current core clock
+- **GPU** — Usage, core temperature and clock
 - **Memory** — Used/Total, Usage Percentage
 - **Battery** — Power Consumption
 - **Disk** — Read/Write Speed
@@ -77,9 +77,8 @@ Three-color LED (Red/Yellow/Green) reflects Claude Code tool call status in real
 
 - **Language**: C# 7.3 (.NET 8, net8.0-windows)
 - **UI**: WPF
-- **Hardware Data**: HWiNFO64 Shared Memory (`Global\HWiNFO_SENS_SM2`)
+- **Hardware Data**: [LibreHardwareMonitorLib with the Panther Lake GT patch](tools/Intel358HMonitorTest/README.md)
 - **Serialization**: Newtonsoft.Json
-- **Encoding**: System.Text.Encoding.CodePages (GBK)
 
 ## Project Structure
 
@@ -87,7 +86,7 @@ Three-color LED (Red/Yellow/Green) reflects Claude Code tool call status in real
 src/MagicCenterHub/
 ├── App.xaml / App.xaml.cs              # Entry: single instance, tray icon, auto-start
 ├── MainWindow.xaml / .cs               # Main window: 1428x284 layout, LED animation loop
-├── SettingsWindow.xaml / .cs           # Settings, LED tests, and HWiNFO restart controls
+├── SettingsWindow.xaml / .cs           # Settings and LED tests
 ├── Utils/
 │   ├── PercentToWidthConverter.cs      # Progress bar percentage→width converter
 │   └── IconHelper.cs                   # Icon generation utility
@@ -97,9 +96,8 @@ src/MagicCenterHub/
 │   └── LedMode.cs                      # 20 LED effect modes enum
 ├── Services/
 │   ├── SettingsService.cs              # JSON config persistence
-│   ├── HwInfoProvider.cs               # HWiNFO shared memory reader
-│   ├── HardwareMonitorService.cs       # 1-second polling
-│   ├── HwInfoRestartService.cs         # Manual HWiNFO restart
+│   ├── LibreHardwareProvider.cs        # LibreHardwareMonitor sensor mapping
+│   ├── HardwareMonitorService.cs       # Background polling and resume handling
 │   └── NamedPipeListenerService.cs     # Named pipe hook listener
 ├── Effects/
 │   ├── ILedEffect.cs                   # LED effect interface
@@ -125,7 +123,7 @@ Config file path: `%AppData%\MagicCenterHub\settings.json`
 | WindowLeft | Window X position | -1499 |
 | WindowTop | Window Y position | -769 |
 | WindowTopMost | Always on top | true |
-| PollIntervalMs | HWiNFO polling interval (ms) | 3000 |
+| PollIntervalMs | Hardware polling interval (ms) | 3000 |
 | CpuMaxTempC | CPU max temperature | 100 |
 | GpuMaxTempC | GPU max temperature | 95 |
 | ColorThresholds.UsageGreen | Usage green threshold (%) | 50 |
@@ -136,12 +134,12 @@ Config file path: `%AppData%\MagicCenterHub\settings.json`
 | DefaultLedMode | Default LED effect mode (0-19, applied on startup and idle restore) | 17 |
 | LedIdleRestoreSeconds | LED idle restore time in seconds (0 = disabled) | 600 |
 
-The Settings window provides five sections: General, Window Position, Hardware Monitoring, LED Effects, and About. LED effect testing is available below the LED effect settings. HWiNFO can be restarted manually from the Hardware Monitoring section.
+The Settings window provides five sections: General, Window Position, Hardware Monitoring, LED Effects, and About. LED effect testing is available below the LED effect settings.
 
 ## Prerequisites
 
-1. **HWiNFO64** — Running with Shared Memory Support enabled
-2. **Administrator privileges** — Required to access global shared memory
+1. **[PawnIO](https://pawnio.eu/)** — Install the signed driver for CPU and Intel graphics temperatures. MagicCenterHub includes the monitoring library.
+2. **Administrator privileges** — Run MagicCenterHub as administrator to read hardware sensors. Unavailable readings show N/A.
 3. **Lenovo MagicBay HUD** — Small secondary display, see [Lenovo MagicBay HUD](https://support.lenovo.com/us/zc/accessories/acc500406)
 
 ## HUD Auto-Start
@@ -182,24 +180,22 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 Register-ScheduledTask -TaskName "Monitor-HUD" -Action $action -Trigger @($eventTrigger, $loginTrigger) -Settings $settings -Force
 ```
 
-## Build
+## Build and release
 
-Publish to `publish/` from the repository root. Both variants exclude `.pdb` debug symbol files.
+Run the following at the repository root with PowerShell 7.
 
 ```powershell
-# Framework-dependent (small, requires .NET 8 Desktop Runtime on target machine)
-dotnet publish src/MagicCenterHub/MagicCenterHub.csproj -c Release `
-  -o publish/framework-dependent `
-  -p:DebugType=none -p:DebugSymbols=false
-
-# Self-contained (large, runs without .NET installed)
-dotnet publish src/MagicCenterHub/MagicCenterHub.csproj -c Release `
-  -o publish/self-contained `
-  -r win-x64 --self-contained true `
-  -p:DebugType=none -p:DebugSymbols=false
+pwsh -File Scripts/Publish-Artifacts.ps1
 ```
 
-Run MagicCenterHub from `publish/framework-dependent/MagicCenterHub.exe` or `publish/self-contained/MagicCenterHub.exe`.
+The script uses the version in `src/MagicCenterHub/MagicCenterHub.csproj` and creates two Windows x64 folders under `release/`, both without `.pdb` files. Run `MagicCenterHub.exe` from either folder.
+
+- `MagicCenterHub-v<version>-win-x64-self-contained` includes the .NET runtime.
+- `MagicCenterHub-v<version>-win-x64-framework` requires the .NET 8 Desktop Runtime.
+
+A local publish closes the running MagicCenterHub before packaging and offers to start the self-contained build afterward. If the app is running as administrator, run PowerShell as administrator or exit the app from its tray menu first.
+
+For a GitHub release, set the project version and add the matching dated section to [CHANGELOG.md](CHANGELOG.md). Preview the release notes and files with `pwsh -File Scripts/Publish-Release.ps1 -WhatIf`. The release command asks for confirmation, commits all listed changes, and pushes the branch and version tag together. `-CommitMessage` sets a custom commit message. With an authenticated GitHub CLI, `-WaitForRelease` also waits for GitHub Actions and verifies the Release. GitHub Actions attaches both ZIP files.
 
 ## Named Pipe Protocol
 

@@ -12,8 +12,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using System.Windows.Navigation;
-using System.Windows.Threading;
 
 namespace MagicCenterHub;
 
@@ -30,11 +30,9 @@ public partial class SettingsWindow : Window
     private readonly Settings _settings;
     private readonly Action<Settings>? _onSaved;
     private readonly Action? _onPresetsChanged;
-    private readonly Action? _onRestartRequested;
     private readonly Action<LedMode>? _onLedModeTest;
     private Point _dragStartPoint;
     private bool _isDragging;
-    private readonly DispatcherTimer _uptimeTimer;
 
     /// <summary>
     /// 初始化设置窗口
@@ -42,28 +40,19 @@ public partial class SettingsWindow : Window
     /// <param name="settings">当前配置实例</param>
     /// <param name="onSaved">保存成功后的回调</param>
     /// <param name="onPresetsChanged">预设变化后的回调（用于刷新托盘菜单）</param>
-    /// <param name="onRestartRequested">HWiNFO 重启成功后重启当前程序的回调</param>
     /// <param name="onLedModeTest">LED 测试模式回调</param>
     public SettingsWindow(Settings settings, Action<Settings>? onSaved = null, Action? onPresetsChanged = null,
-        Action? onRestartRequested = null, Action<LedMode>? onLedModeTest = null)
+        Action<LedMode>? onLedModeTest = null)
     {
         InitializeComponent();
         _settings = settings;
         _onSaved = onSaved;
         _onPresetsChanged = onPresetsChanged;
-        _onRestartRequested = onRestartRequested;
         _onLedModeTest = onLedModeTest;
         Icon = IconHelper.CreateIcon("⚙", 0x7D, 0xD4, 0xD4);
-        TxtAppVersion.Text = $"当前版本：{GetCurrentVersionText()}";
+        TxtAppVersion.Text = GetCurrentVersionText();
         LoadValues();
         LoadPresets();
-
-        // HWiNFO 运行状态刷新，窗口关闭时停止
-        _uptimeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-        _uptimeTimer.Tick += (_, _) => RefreshHwInfoUptime();
-        _uptimeTimer.Start();
-        Closed += (_, _) => _uptimeTimer.Stop();
-        RefreshHwInfoUptime();
     }
 
     private static HttpClient CreateUpdateHttpClient()
@@ -112,9 +101,6 @@ public partial class SettingsWindow : Window
 
         // 采集间隔
         TxtPollInterval.Text = _settings.PollIntervalMs.ToString();
-        TxtHwInfoPath.Text = string.IsNullOrWhiteSpace(_settings.HwInfoExecutablePath)
-            ? HwInfoRestartService.FindExecutablePath() ?? string.Empty
-            : _settings.HwInfoExecutablePath;
 
         // 温度上限
         TxtCpuMaxTemp.Text = _settings.CpuMaxTempC.ToString("F0");
@@ -226,7 +212,7 @@ public partial class SettingsWindow : Window
         {
             if (sender is ListBox listBox)
             {
-                ListBoxItem? item = FindAncestor<ListBoxItem>((DependencyObject)e.OriginalSource);
+                ListBoxItem? item = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
                 if (item == null)
                     return;
 
@@ -252,7 +238,7 @@ public partial class SettingsWindow : Window
             return;
 
         // 获取放置目标位置
-        ListBoxItem? targetItem = FindAncestor<ListBoxItem>((DependencyObject)e.OriginalSource);
+        ListBoxItem? targetItem = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
         if (targetItem == null)
             return;
 
@@ -278,14 +264,22 @@ public partial class SettingsWindow : Window
         ShowStatus($"已移动预设: {droppedData.Name}");
     }
 
-    private static T? FindAncestor<T>(DependencyObject current) where T : DependencyObject
+    private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
     {
         while (current != null)
         {
             if (current is T target)
                 return target;
-            current = VisualTreeHelper.GetParent(current);
+
+            current = current switch
+            {
+                FrameworkContentElement content => content.Parent ?? ContentOperations.GetParent(content),
+                ContentElement content => ContentOperations.GetParent(content),
+                Visual or Visual3D => VisualTreeHelper.GetParent(current),
+                _ => null
+            };
         }
+
         return null;
     }
 
@@ -296,6 +290,11 @@ public partial class SettingsWindow : Window
 
         Close();
         e.Handled = true;
+    }
+
+    private void Close_Click(object sender, RoutedEventArgs e)
+    {
+        Close();
     }
 
     private void Apply_Click(object sender, RoutedEventArgs e)
@@ -324,7 +323,6 @@ public partial class SettingsWindow : Window
         _settings.PositionPresets = defaults.PositionPresets;
         _settings.DefaultLedMode = defaults.DefaultLedMode;
         _settings.LedIdleRestoreSeconds = defaults.LedIdleRestoreSeconds;
-        _settings.HwInfoExecutablePath = defaults.HwInfoExecutablePath;
 
         LoadValues();
         ChkAutoStart.IsChecked = false;
@@ -370,7 +368,6 @@ public partial class SettingsWindow : Window
         // 采集间隔
         if (int.TryParse(TxtPollInterval.Text, out int pollMs) && pollMs >= 500)
             _settings.PollIntervalMs = pollMs;
-        _settings.HwInfoExecutablePath = TxtHwInfoPath.Text.Trim();
 
         // 温度上限
         if (double.TryParse(TxtCpuMaxTemp.Text, out double cpuMax))
@@ -401,83 +398,20 @@ public partial class SettingsWindow : Window
         SettingsService.Save(_settings);
         _onSaved?.Invoke(_settings);
 
-        StatusText.Text = "已保存";
+        ShowStatus("已保存");
         return true;
     }
 
     private void ShowStatus(string message)
     {
         StatusText.Text = message;
-        StatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x6F, 0xCF, 0x6F));
+        StatusText.Foreground = (Brush)FindResource("SettingsSuccess");
     }
 
     private void ShowError(string message)
     {
         StatusText.Text = message;
-        StatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF0, 0x60, 0x80));
-    }
-
-    /// <summary>
-    /// 刷新 HWiNFO 运行时长显示
-    /// </summary>
-    private void RefreshHwInfoUptime()
-    {
-        DateTime? startTime = HwInfoRestartService.GetHwInfoStartTime();
-        if (startTime == null)
-        {
-            TxtHwInfoUptime.Text = "HWiNFO 未运行";
-            TxtHwInfoUptime.Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0x88));
-            return;
-        }
-
-        TxtHwInfoUptime.Text = $"HWiNFO 已运行 {FormatUptime(DateTime.Now - startTime.Value)}";
-        TxtHwInfoUptime.Foreground = new SolidColorBrush(Color.FromRgb(0x6F, 0xCF, 0x6F));
-    }
-
-    /// <summary>
-    /// 格式化运行时长显示文本
-    /// </summary>
-    private static string FormatUptime(TimeSpan uptime)
-    {
-        if (uptime.TotalDays >= 1)
-            return $"{(int)uptime.TotalDays} 天 {uptime.Hours} 小时 {uptime.Minutes} 分";
-
-        return $"{uptime.Hours} 小时 {uptime.Minutes} 分";
-    }
-
-    private void RestartHwInfo_Click(object sender, RoutedEventArgs e)
-    {
-        Button? clickedButton = sender as Button;
-        BtnRestartHwInfo.IsEnabled = false;
-        if (clickedButton != BtnRestartHwInfo)
-            clickedButton?.SetCurrentValue(IsEnabledProperty, false);
-        try
-        {
-            _settings.HwInfoExecutablePath = TxtHwInfoPath.Text.Trim();
-            SettingsService.Save(_settings);
-            HwInfoRestartService service = new();
-            if (service.RestartNow(_settings.HwInfoExecutablePath))
-            {
-                ShowStatus("HWiNFO 已重启，正在重启程序...");
-                _onRestartRequested?.Invoke();
-            }
-            else
-                ShowError("HWiNFO 启动失败，请检查程序路径");
-        }
-        finally
-        {
-            BtnRestartHwInfo.IsEnabled = true;
-            if (clickedButton != BtnRestartHwInfo)
-                clickedButton?.SetCurrentValue(IsEnabledProperty, true);
-        }
-    }
-
-    private void DetectHwInfoPath_Click(object sender, RoutedEventArgs e)
-    {
-        TxtHwInfoPath.Text = HwInfoRestartService.FindExecutablePath() ?? string.Empty;
-        ShowStatus(string.IsNullOrWhiteSpace(TxtHwInfoPath.Text)
-            ? "未识别到 HWiNFO，可手动填写路径"
-            : "已自动识别 HWiNFO 路径");
+        StatusText.Foreground = (Brush)FindResource("SettingsError");
     }
 
     private void LedTestMode_Click(object sender, RoutedEventArgs e)
@@ -496,7 +430,7 @@ public partial class SettingsWindow : Window
 
     private void TabControl_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (FindAncestor<TabItem>((DependencyObject)e.OriginalSource) == null ||
+        if (FindAncestor<TabItem>(e.OriginalSource as DependencyObject) == null ||
             sender is not TabControl tabControl || tabControl.Items.Count == 0)
         {
             return;
@@ -506,6 +440,12 @@ public partial class SettingsWindow : Window
         int nextIndex = (tabControl.SelectedIndex + direction + tabControl.Items.Count) % tabControl.Items.Count;
         tabControl.SelectedIndex = nextIndex;
         e.Handled = true;
+    }
+
+    private void AboutBadge_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string url })
+            OpenUrl(url);
     }
 
     private void OpenLink_RequestNavigate(object sender, RequestNavigateEventArgs e)
@@ -525,7 +465,7 @@ public partial class SettingsWindow : Window
             return;
 
         BtnCheckUpdate.IsEnabled = false;
-        UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xF0, 0xA8, 0x40));
+        UpdateStatusText.Foreground = (Brush)FindResource("SettingsNotice");
         UpdateStatusText.Text = "正在检查更新...";
         _ = CheckForUpdatesAsync();
     }
@@ -538,7 +478,7 @@ public partial class SettingsWindow : Window
 
             if (latestVersion > CurrentVersion)
             {
-                UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xF0, 0xA8, 0x40));
+                UpdateStatusText.Foreground = (Brush)FindResource("SettingsNotice");
                 UpdateStatusText.Text = $"发现新版本：{FormatVersion(latestVersion)}";
                 MessageBox.Show(this,
                     $"当前版本：{FormatVersion(CurrentVersion)}\n最新版本：{FormatVersion(latestVersion)}\n\n即将打开 GitHub Release 页面。",
@@ -548,13 +488,13 @@ public partial class SettingsWindow : Window
             }
             else
             {
-                UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0x6F, 0xCF, 0x6F));
+                UpdateStatusText.Foreground = (Brush)FindResource("SettingsSuccess");
                 UpdateStatusText.Text = "当前已是最新版本，无需更新。";
             }
         }
         catch (Exception ex)
         {
-            UpdateStatusText.Foreground = new SolidColorBrush(Color.FromRgb(0xF0, 0x60, 0x80));
+            UpdateStatusText.Foreground = (Brush)FindResource("SettingsError");
             UpdateStatusText.Text = "无法完成更新检查。";
             MessageBox.Show(this, $"无法完成更新检查：{ex.Message}", "检查更新",
                 MessageBoxButton.OK, MessageBoxImage.Warning);

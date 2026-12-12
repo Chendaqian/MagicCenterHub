@@ -21,8 +21,8 @@ Windows 桌面系统监控悬浮窗，实时显示硬件指标 + Claude Code hoo
 ## 功能特性
 
 ### 硬件监控
-- **CPU** — 使用率、温度
-- **GPU** — 使用率、温度
+- **CPU** — 使用率、封装温度、当前最高核心频率
+- **GPU** — 使用率、核心温度、核心频率
 - **内存** — 已用/总量、使用率百分比
 - **电池** — 功耗
 - **磁盘** — 读取/写入速率
@@ -74,9 +74,8 @@ Windows 桌面系统监控悬浮窗，实时显示硬件指标 + Claude Code hoo
 
 - **语言**：C# 7.3 (.NET 8, net8.0-windows)
 - **UI**：WPF
-- **硬件数据源**：HWiNFO64 共享内存 (`Global\HWiNFO_SENS_SM2`)
+- **硬件数据源**：[LibreHardwareMonitorLib，含 Panther Lake 核显温度补丁](tools/Intel358HMonitorTest/README.md)
 - **序列化**：Newtonsoft.Json
-- **编码**：System.Text.Encoding.CodePages (GBK)
 
 ## 项目结构
 
@@ -84,7 +83,7 @@ Windows 桌面系统监控悬浮窗，实时显示硬件指标 + Claude Code hoo
 src/MagicCenterHub/
 ├── App.xaml / App.xaml.cs              # 入口：单实例、托盘图标、开机自启
 ├── MainWindow.xaml / .cs               # 主窗口：1428x284 布局、LED 动画循环
-├── SettingsWindow.xaml / .cs           # 设置、LED 测试和 HWiNFO 重启
+├── SettingsWindow.xaml / .cs           # 设置和 LED 测试
 ├── Utils/
 │   ├── PercentToWidthConverter.cs      # 进度条百分比→宽度转换器
 │   └── IconHelper.cs                   # 图标生成工具
@@ -94,9 +93,8 @@ src/MagicCenterHub/
 │   └── LedMode.cs                      # 20 种灯效枚举
 ├── Services/
 │   ├── SettingsService.cs              # JSON 配置持久化
-│   ├── HwInfoProvider.cs               # HWiNFO 共享内存读取器
-│   ├── HardwareMonitorService.cs       # 1 秒定时采集
-│   ├── HwInfoRestartService.cs         # HWiNFO 手动重启
+│   ├── LibreHardwareProvider.cs        # LibreHardwareMonitor 传感器映射
+│   ├── HardwareMonitorService.cs       # 后台定时采集与唤醒恢复
 │   └── NamedPipeListenerService.cs     # 命名管道 hook 监听
 ├── Effects/
 │   ├── ILedEffect.cs                   # 灯效接口
@@ -122,7 +120,7 @@ src/MagicCenterHub/
 | WindowLeft | 窗口 X 坐标 | -1499 |
 | WindowTop | 窗口 Y 坐标 | -769 |
 | WindowTopMost | 窗口置顶 | true |
-| PollIntervalMs | HWiNFO 采集间隔（毫秒） | 3000 |
+| PollIntervalMs | 硬件采集间隔（毫秒） | 3000 |
 | CpuMaxTempC | CPU 温度上限 | 100 |
 | GpuMaxTempC | GPU 温度上限 | 95 |
 | ColorThresholds.UsageGreen | 使用率绿色阈值 | 50 |
@@ -133,12 +131,12 @@ src/MagicCenterHub/
 | DefaultLedMode | 默认 LED 灯效模式（0-19，启动时应用，空闲时恢复） | 17 |
 | LedIdleRestoreSeconds | LED 灯效空闲恢复时间（秒），0 表示不自动恢复 | 600 |
 
-设置窗口包含“通用”“窗口位置”“硬件监控”“LED 灯效”“关于”五个区域。LED 灯效测试位于“LED 灯效”设置下方；HWiNFO 可在“硬件监控”中手动重启。
+设置窗口包含“通用”“窗口位置”“硬件监控”“LED 灯效”“关于”五个区域。LED 灯效测试位于“LED 灯效”设置下方。
 
 ## 前置要求
 
-1. **HWiNFO64** — 运行并启用 Shared Memory Support
-2. **管理员权限** — 访问全局共享内存需要管理员权限
+1. **[PawnIO](https://pawnio.eu/)** — 安装官方签名驱动，供 CPU 和核显温度采集使用。监控库已随程序提供。
+2. **管理员权限** — 以管理员身份运行 MagicCenterHub。暂时读不到的指标显示 N/A。
 3. **Lenovo MagicBay HUD** — 副屏小显示器，参见 [Lenovo MagicBay HUD](https://support.lenovo.com/us/zc/accessories/acc500406)
 
 ## HUD 自动启动
@@ -181,22 +179,20 @@ Register-ScheduledTask -TaskName "Monitor-HUD" -Action $action -Trigger @($event
 
 ## 打包发布
 
-在仓库根目录执行，输出到 `publish/` 目录。两种方式均排除 `.pdb` 调试符号文件。
+在仓库根目录使用 PowerShell 7 执行。
 
 ```powershell
-# 框架依赖（体积小，目标机器需安装 .NET 8 Desktop Runtime）
-dotnet publish src/MagicCenterHub/MagicCenterHub.csproj -c Release `
-  -o publish/framework-dependent `
-  -p:DebugType=none -p:DebugSymbols=false
-
-# 独立部署（体积大，无需安装 .NET 即可运行）
-dotnet publish src/MagicCenterHub/MagicCenterHub.csproj -c Release `
-  -o publish/self-contained `
-  -r win-x64 --self-contained true `
-  -p:DebugType=none -p:DebugSymbols=false
+pwsh -File Scripts/Publish-Artifacts.ps1
 ```
 
-运行 `publish/framework-dependent/MagicCenterHub.exe` 或 `publish/self-contained/MagicCenterHub.exe`。
+脚本读取 `src/MagicCenterHub/MagicCenterHub.csproj` 中的版本号，在 `release/` 下生成两份不含 `.pdb` 的 Windows x64 制品。解压或进入对应目录后运行 `MagicCenterHub.exe`。
+
+- `MagicCenterHub-v<版本>-win-x64-self-contained` 内含 .NET 运行时。
+- `MagicCenterHub-v<版本>-win-x64-framework` 需要安装 .NET 8 桌面运行时。
+
+本地打包会先关闭正在运行的 MagicCenterHub，完成后询问是否启动自包含版。如果应用以管理员身份运行，可以使用管理员 PowerShell 打包，也可以先从托盘退出应用。
+
+发布到 GitHub 前，更新项目版本号，并在 [CHANGELOG.md](CHANGELOG.md) 中填写对应日期和版本说明。执行 `pwsh -File Scripts/Publish-Release.ps1 -WhatIf` 可预览发布文案和将要提交的文件。正式执行时，确认后脚本会统一提交所列改动，并一起推送当前分支和版本标签。传入 `-CommitMessage` 可自定义提交说明。登录 GitHub CLI 后，可加 `-WaitForRelease` 等待 GitHub Actions 完成并核对 Release。GitHub Actions 会附上两份 ZIP 制品。
 
 ## 命名管道协议
 
