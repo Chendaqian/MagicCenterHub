@@ -63,6 +63,9 @@ public partial class App : Application
 
         base.OnStartup(e);
 
+        // 悬浮窗仅绘制文字和简单图形，使用软件渲染降低常驻内存占用。
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+
         JumpList.SetJumpList(this, new JumpList
         {
             ShowRecentCategory = false,

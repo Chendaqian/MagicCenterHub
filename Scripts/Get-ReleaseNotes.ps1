@@ -1,4 +1,12 @@
 #requires -Version 7
+<#
+.SYNOPSIS
+    从 CHANGELOG.md 提取指定版本的发布说明。
+.DESCRIPTION
+    检查版本章节唯一、日期有效且正文非空。版本标题采用 ## 1.1.1 - 2026-12-14。
+.EXAMPLE
+    pwsh -File Scripts/Get-ReleaseNotes.ps1 -Version 1.1.1
+#>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]

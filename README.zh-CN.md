@@ -185,7 +185,7 @@ Register-ScheduledTask -TaskName "Monitor-HUD" -Action $action -Trigger @($event
 pwsh -File Scripts/Publish-Artifacts.ps1
 ```
 
-脚本读取 `src/MagicCenterHub/MagicCenterHub.csproj` 中的版本号，在 `release/` 下生成两份不含 `.pdb` 的 Windows x64 制品。解压或进入对应目录后运行 `MagicCenterHub.exe`。
+脚本读取 `src/MagicCenterHub/MagicCenterHub.csproj` 中的版本号，在 `release/` 下生成两份不含 `.pdb` 的 Windows x64 制品目录和对应 ZIP 压缩包。解压或进入对应目录后运行 `MagicCenterHub.exe`。
 
 - `MagicCenterHub-v<版本>-win-x64-self-contained` 内含 .NET 运行时。
 - `MagicCenterHub-v<版本>-win-x64-framework` 需要安装 .NET 8 桌面运行时。

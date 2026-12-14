@@ -40,10 +40,6 @@ jobs:
                 Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'MagicCenterHub-release-notes.md') -Encoding UTF8
           }
           & ./Scripts/Publish-Artifacts.ps1 -Version $version
-          foreach ($variant in 'self-contained', 'framework') {
-            $name = "MagicCenterHub-v$version-win-x64-$variant"
-            Compress-Archive -LiteralPath "release/$name" -DestinationPath "release/$name.zip"
-          }
 
       - name: Upload build artifacts
         if: github.ref_type != 'tag'

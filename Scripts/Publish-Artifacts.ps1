@@ -1,4 +1,21 @@
 #requires -Version 7
+<#
+.SYNOPSIS
+    生成 MagicCenterHub 的 Windows x64 发布目录和 ZIP 制品。
+.DESCRIPTION
+    默认从项目读取版本，生成 self-contained 与 framework 两种多文件制品，移除 PDB。
+    自包含版内置 .NET，框架依赖版需要 .NET 8 桌面运行时。硬件温度读取仍需要 PawnIO。
+    本地执行会关闭同一会话中的应用，完成后在交互终端询问是否启动自包含版。
+    CI 环境跳过进程关闭与启动提示。重复打包会覆盖同版本输出。
+.PARAMETER Version
+    覆盖项目版本，同时用于程序集版本和制品命名。
+.PARAMETER OutputRoot
+    输出根目录，默认使用仓库下的 release 目录。
+.EXAMPLE
+    pwsh -File Scripts/Publish-Artifacts.ps1
+.EXAMPLE
+    pwsh -File Scripts/Publish-Artifacts.ps1 -Version 1.1.1 -OutputRoot D:\out
+#>
 [CmdletBinding()]
 param(
     [string]$Configuration = 'Release',
@@ -90,7 +107,11 @@ foreach ($variant in 'self-contained', 'framework') {
     if ($assemblyVersion.ToString() -ne "$Version.0") {
         throw "制品 $name 的程序集版本为 $assemblyVersion。"
     }
+    $archive = Join-Path $outputRoot "$name.zip"
+    Compress-Archive -LiteralPath $directory -DestinationPath $archive -Force
+    $sizeMiB = [Math]::Round((Get-Item -LiteralPath $archive).Length / 1MB, 1)
     Write-Host "已生成 $directory"
+    Write-Host "已生成 $archive（$sizeMiB MiB）"
 }
 
 if ($isLocal -and -not [Console]::IsInputRedirected) {
@@ -98,7 +119,7 @@ if ($isLocal -and -not [Console]::IsInputRedirected) {
     if ($choice -match '^\s*(y|yes)\s*$') {
         $directory = Join-Path $outputRoot "MagicCenterHub-v$Version-$Runtime-self-contained"
         try {
-            Start-Process -FilePath (Join-Path $directory 'MagicCenterHub.exe') -WorkingDirectory $directory
+            Start-Process -FilePath (Join-Path $directory 'MagicCenterHub.exe') -WorkingDirectory $directory -WindowStyle Hidden
         }
         catch {
             Write-Warning "制品已生成，启动 MagicCenterHub 失败。$($_.Exception.Message)"

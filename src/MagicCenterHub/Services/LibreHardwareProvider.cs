@@ -65,6 +65,13 @@ internal sealed class LibreHardwareProvider : IDisposable
 
     private static void ReadSensors(HardwareType type, ISensor[] sensors, HardwareData data)
     {
+        // 悬浮窗只读取当前值，每轮也检查新出现的传感器。
+        foreach (ISensor sensor in sensors)
+        {
+            if (sensor.ValuesTimeWindow != TimeSpan.Zero)
+                sensor.ValuesTimeWindow = TimeSpan.Zero;
+        }
+
         double? Value(SensorType kind, string name)
         {
             float? value = sensors.FirstOrDefault(sensor => sensor.SensorType == kind && sensor.Name == name)?.Value;

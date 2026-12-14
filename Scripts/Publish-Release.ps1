@@ -1,4 +1,20 @@
 #requires -Version 7
+<#
+.SYNOPSIS
+    校验更新日志，提交改动并推送 MagicCenterHub 发布标签。
+.DESCRIPTION
+    从项目读取版本，预览对应更新日志和待提交文件。确认后提交所有改动，
+    原子推送当前分支与 v版本 标签，触发 publish.yml 生成两份 ZIP 和 GitHub Release。
+    同名标签使用 force-with-lease 更新，推送失败时恢复本地标签。
+.PARAMETER CommitMessage
+    提交说明，默认使用 chore: release v版本。
+.PARAMETER WaitForRelease
+    等待发布工作流完成并读取 Release 地址，需要登录 GitHub CLI。
+.EXAMPLE
+    pwsh -File Scripts/Publish-Release.ps1 -WhatIf
+.EXAMPLE
+    pwsh -File Scripts/Publish-Release.ps1 -WaitForRelease
+#>
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
     [string]$Remote = 'origin',

@@ -411,8 +411,11 @@
                                         <Button Style="{StaticResource DeclarationImageButton}" Click="AboutBadge_Click" Margin="0"
                                                 Tag="https://digital-strategy.ec.europa.eu/en/policies/eu-icons-labelling-ai-generated-content"
                                                 AutomationProperties.Name="欧盟 AI 内容标识示例">
-                                            <Image Source="Resources/About/eu-ai-generated-white.png" Width="220" Height="70"
-                                                   Stretch="Uniform" />
+                                            <Image Width="220" Height="70" Stretch="Uniform">
+                                                <Image.Source>
+                                                    <BitmapImage UriSource="Resources/About/eu-ai-generated-white.png" DecodePixelWidth="660" />
+                                                </Image.Source>
+                                            </Image>
                                         </Button>
                                     </WrapPanel>
                                     <TextBlock Text="项目采用 MIT 许可。CC BY 4.0 与 AI 标识供查阅相应说明。"
