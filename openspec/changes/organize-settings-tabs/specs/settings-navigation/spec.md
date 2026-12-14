@@ -58,7 +58,7 @@
 
 #### Scenario: 查看关于信息
 - **WHEN** 用户选择“关于”标签页
-- **THEN** 页面显示当前程序版本、项目 Release 链接、作者主页、.NET 8/WPF、HWiNFO 共享内存、Newtonsoft.Json、System.Text.Encoding.CodePages 等技术栈或组件信息
+- **THEN** 页面显示当前程序版本、项目 Release 链接、作者主页、.NET 8/WPF、LibreHardwareMonitorLib、PawnIO 等技术栈或组件信息
 
 #### Scenario: 打开项目或作者链接
 - **WHEN** 用户点击项目 Release 超链接或作者 GitHub Profile 超链接

@@ -1,36 +1,36 @@
 ## ADDED Requirements
 
 ### Requirement: CPU 使用率与温度采集
-系统 SHALL 以不低于每秒 1 次的频率从 HWiNFO 共享内存采集 CPU 总体使用率和 CPU 温度。CPU 使用率 SHALL 以百分比显示（0-100%），温度 SHALL 以摄氏度显示。
+系统 SHALL 以不低于每秒 1 次的频率通过 LibreHardwareMonitor 采集 CPU 总体使用率和 CPU 温度。CPU 使用率 SHALL 以百分比显示（0-100%），温度 SHALL 以摄氏度显示。
 
 #### Scenario: 正常采集 CPU 数据
-- **WHEN** 应用运行且 HWiNFO64 共享内存可访问
+- **WHEN** 应用运行且 LibreHardwareMonitor 初始化成功
 - **THEN** UI 显示 CPU 使用率百分比（如 "29.6%"）和温度（如 "45.0°C"），进度条同步更新
 
-#### Scenario: HWiNFO64 未运行
-- **WHEN** HWiNFO 共享内存不存在
+#### Scenario: 未检测到 CPU 传感器
+- **WHEN** LibreHardwareMonitor 未返回 CPU 温度传感器数据
 - **THEN** CPU 数据显示灰色 "N/A"，进度条为 0%
 
 ### Requirement: GPU 使用率与温度采集
-系统 SHALL 从 HWiNFO 共享内存采集 GPU 使用率和 GPU 温度。支持 NVIDIA、AMD、Intel 集成显卡。
+系统 SHALL 通过 LibreHardwareMonitor 采集 GPU 使用率和 GPU 温度。支持 NVIDIA、AMD、Intel 集成显卡。
 
 #### Scenario: 正常采集 GPU 数据
-- **WHEN** HWiNFO64 正在运行且检测到 GPU 传感器
+- **WHEN** LibreHardwareMonitor 检测到 GPU 传感器
 - **THEN** UI 显示 GPU 使用率百分比和温度，进度条同步更新
 
 #### Scenario: 仅有集成显卡
 - **WHEN** 系统仅有 Intel 集成显卡（如 Core Ultra 358H）
-- **THEN** HWiNFO 仍能采集并显示 iGPU 使用率和温度
+- **THEN** 程序仍能采集并显示 iGPU 使用率和温度
 
 ### Requirement: 内存占用显示
-系统 SHALL 从 HWiNFO 共享内存读取当前已使用的物理内存大小（GB）和总内存占比。精度保留一位小数。
+系统 SHALL 通过 LibreHardwareMonitor 读取当前已使用的物理内存大小（GB）和总内存占比。精度保留一位小数。
 
 #### Scenario: 正常显示内存
 - **WHEN** 系统有 64GB 内存，已使用 30.5GB
 - **THEN** UI 显示 "30.5 GB"，进度条约 47.7%
 
 ### Requirement: 电池功耗显示
-系统 SHALL 从 HWiNFO 共享内存读取当前电池放电功率（瓦特）。当无电池或 HWiNFO 未检测到电池传感器时，显示 "0.00 W"。
+系统 SHALL 通过 LibreHardwareMonitor 读取当前电池放电功率（瓦特）。当无电池或 LibreHardwareMonitor 未检测到电池传感器时，显示 "0.00 W"。
 
 #### Scenario: 笔记本有电池
 - **WHEN** 系统有电池且正在放电
@@ -41,14 +41,14 @@
 - **THEN** UI 显示 "0.00 W"，进度条为 0%
 
 ### Requirement: 磁盘读写速率显示
-系统 SHALL 从 HWiNFO 共享内存读取磁盘读取速率和写入速率。单位自动选择 KB/s 或 MB/s。
+系统 SHALL 通过 LibreHardwareMonitor 读取磁盘读取速率和写入速率。单位自动选择 KB/s 或 MB/s。
 
 #### Scenario: 磁盘有读写活动
 - **WHEN** 磁盘正在写入数据
 - **THEN** UI 显示读取和写入速率（如 "0.00 KB/s" / "4.07 MB/s"）
 
 ### Requirement: 网络上下行速率显示
-系统 SHALL 从 HWiNFO 共享内存读取网络上传速率和下载速率。单位自动选择 KB/s 或 MB/s。
+系统 SHALL 通过 LibreHardwareMonitor 读取网络上传速率和下载速率。单位自动选择 KB/s 或 MB/s。
 
 #### Scenario: 网络有数据传输
 - **WHEN** 系统有活跃的网络连接
@@ -83,7 +83,7 @@
 
 - `windowLeft` / `windowTop`: 窗口坐标（-1 = 自动定位）
 - `windowTopMost`: 窗口是否置顶
-- `pollIntervalMs`: HWiNFO 采集间隔（毫秒），默认 3000
+- `pollIntervalMs`: 硬件采集间隔（毫秒），默认 3000
 - `cpuMaxTempC`: CPU 最高温度（°C），决定温度进度条的满量程
 - `gpuMaxTempC`: GPU 最高温度（°C），决定温度进度条的满量程
 - `colorThresholds`: 颜色切换阈值
@@ -126,17 +126,17 @@ CPU/GPU 温度使用 `tempGreen` / `tempYellow` 阈值（默认 60°C/80°C）�
 - **WHEN** 用户修改 settings.json 中的 `colorThresholds`
 - **THEN** 所有进度条和数值颜色按新阈值判断
 
-### Requirement: HWiNFO 启动检测
-系统 SHALL 在启动时检查 HWiNFO64 共享内存 `Global\HWiNFO_SENS_SM2` 是否存在。若不存在，SHALL 弹出提示并每 5 秒重试。
+### Requirement: 硬件采集初始化
+系统 SHALL 通过 LibreHardwareMonitor 初始化硬件传感器。CPU 与 Intel 核显温度依赖 PawnIO 驱动和管理员权限。初始化或读取失败时，SHALL 保持窗口可用并将缺失指标显示为 N/A，在后续采集周期重试。系统从睡眠唤醒后 SHALL 重新初始化传感器。
 
-#### Scenario: HWiNFO64 正在运行
-- **WHEN** 用户已安装并运行 HWiNFO64，共享内存 `Global\HWiNFO_SENS_SM2` 可访问
-- **THEN** 所有指标从 HWiNFO 共享内存读取，包括 CPU/GPU 温度、使用率、功耗等，数据完整
+#### Scenario: 传感器初始化成功
+- **WHEN** 应用运行且 LibreHardwareMonitor 初始化成功
+- **THEN** 所有可用指标正常显示，包括 CPU/GPU 温度、使用率、功耗等
 
-#### Scenario: HWiNFO64 未运行
-- **WHEN** 应用启动时共享内存不存在
-- **THEN** 弹出提示"请先安装并运行 HWiNFO64"，窗口正常显示但所有数据为 N/A，后台每 5 秒重试检测
+#### Scenario: 传感器初始化失败
+- **WHEN** PawnIO 驱动缺失、权限不足或传感器读取失败
+- **THEN** 窗口正常显示，缺失指标显示为 N/A，并在后续采集周期重试
 
-#### Scenario: HWiNFO64 中途启动
-- **WHEN** 应用已在运行且数据为 N/A，用户此时启动了 HWiNFO64
-- **THEN** 下次重试检测到共享内存后，自动开始采集，数据从 N/A 切换为实际值
+#### Scenario: 睡眠唤醒
+- **WHEN** 系统从睡眠唤醒
+- **THEN** 下一轮采集前重新初始化传感器，数据恢复更新
