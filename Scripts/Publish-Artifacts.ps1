@@ -108,7 +108,21 @@ foreach ($variant in 'self-contained', 'framework') {
         throw "制品 $name 的程序集版本为 $assemblyVersion。"
     }
     $archive = Join-Path $outputRoot "$name.zip"
-    Compress-Archive -LiteralPath $directory -DestinationPath $archive -Force
+    if (Test-Path -LiteralPath $archive) {
+        Remove-Item -LiteralPath $archive -Force
+    }
+    $zipRoot = "MagicCenterHub-$Runtime-$variant"
+    $zip = [IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in Get-ChildItem -LiteralPath $directory -Recurse -File) {
+            $relativePath = [IO.Path]::GetRelativePath($directory, $file.FullName).Replace('\', '/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, $file.FullName, "$zipRoot/$relativePath", [IO.Compression.CompressionLevel]::Optimal)
+        }
+    }
+    finally {
+        $zip.Dispose()
+    }
     $sizeMiB = [Math]::Round((Get-Item -LiteralPath $archive).Length / 1MB, 1)
     Write-Host "已生成 $directory"
     Write-Host "已生成 $archive（$sizeMiB MiB）"

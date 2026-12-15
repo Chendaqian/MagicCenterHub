@@ -193,6 +193,8 @@ The script uses the version in `src/MagicCenterHub/MagicCenterHub.csproj` and cr
 - `MagicCenterHub-v<version>-win-x64-self-contained` includes the .NET runtime.
 - `MagicCenterHub-v<version>-win-x64-framework` requires the .NET 8 Desktop Runtime.
 
+ZIP file names include the version, while the top-level folder inside each ZIP does not (`MagicCenterHub-win-x64-self-contained` / `MagicCenterHub-win-x64-framework`). Extract updates over the same folder to keep the autostart path valid.
+
 A local publish closes the running MagicCenterHub before packaging and offers to start the self-contained build afterward. If the app is running as administrator, run PowerShell as administrator or exit the app from its tray menu first.
 
 For a GitHub release, set the project version and add the matching dated section to [CHANGELOG.md](CHANGELOG.md). Preview the release notes and files with `pwsh -File Scripts/Publish-Release.ps1 -WhatIf`. The release command asks for confirmation, commits all listed changes, and pushes the branch and version tag together. An existing tag for that version is rebuilt at the release commit. `-CommitMessage` sets a custom commit message. With an authenticated GitHub CLI, `-WaitForRelease` also waits for GitHub Actions and verifies the Release. GitHub Actions attaches both ZIP files.
