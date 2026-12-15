@@ -73,6 +73,33 @@
                                             <TextBlock Text="让监控悬浮窗保持在其他窗口上方。" Style="{StaticResource SupportingText}" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </DockPanel>
+                                    <Border Style="{StaticResource RowDivider}" />
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkHideHudTaskbar" DockPanel.Dock="Right" Style="{StaticResource SettingsSwitch}"
+                                                  AutomationProperties.Name="隐藏小屏任务栏" />
+                                        <StackPanel Margin="0,0,12,0">
+                                            <Label Content="隐藏小屏任务栏" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ChkHideHudTaskbar}" />
+                                            <TextBlock Text="隐藏 Lenovo MagicBay HUD 的任务栏，退出程序时恢复。" Style="{StaticResource SupportingText}" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Border Style="{StaticResource RowDivider}" />
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkBlockHudCursor" DockPanel.Dock="Right" Style="{StaticResource SettingsSwitch}"
+                                                  AutomationProperties.Name="禁止鼠标进入小屏" />
+                                        <StackPanel Margin="0,0,12,0">
+                                            <Label Content="禁止鼠标进入小屏" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ChkBlockHudCursor}" />
+                                            <TextBlock Text="仅在程序运行时生效，退出后鼠标可以正常进入小屏。" Style="{StaticResource SupportingText}" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Border Style="{StaticResource RowDivider}" />
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkHudStandby" DockPanel.Dock="Right" Style="{StaticResource SettingsSwitch}"
+                                                  AutomationProperties.Name="跟随小屏自动待机" />
+                                        <StackPanel Margin="0,0,12,0">
+                                            <Label Content="跟随小屏自动待机" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ChkHudStandby}" />
+                                            <TextBlock Text="小屏断开时隐藏悬浮窗并暂停硬件采集和动画，重新连接后自动恢复。" Style="{StaticResource SupportingText}" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

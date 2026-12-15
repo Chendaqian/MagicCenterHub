@@ -19,6 +19,11 @@ public partial class App : Application
     private const string RegRunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 
     private Mutex? _mutex;
+    private bool _ownsMutex;
+    private readonly HudTaskbarService _hudTaskbar = new();
+    private readonly HudCursorGuard _hudCursor = new();
+    private HudDisplayMonitor? _hudMonitor;
+    private bool _restartRequested;
     private MainWindow? _mainWindow;
     private WinForms.NotifyIcon? _trayIcon;
     private WinForms.ContextMenuStrip? _trayMenu;
@@ -44,8 +49,8 @@ public partial class App : Application
         }
 
         // 单实例检测
-        _mutex = new Mutex(true, AppName, out bool isNew);
-        if (!isNew)
+        _mutex = new Mutex(true, AppName, out _ownsMutex);
+        if (!_ownsMutex)
         {
             // 激活已有实例
             Process current = Process.GetCurrentProcess();
@@ -73,13 +78,29 @@ public partial class App : Application
         });
 
         Settings settings = SettingsService.Load();
-        _mainWindow = new MainWindow(settings);
-        _mainWindow.Show();
-
+        _mainWindow = new MainWindow(settings, _hudTaskbar);
         SetupTrayIcon();
+        _hudMonitor = new HudDisplayMonitor(ApplyHudState);
+        UpdateHudMonitoring(settings);
 
         // 启动后回收一次，减少初始内存占用
         GC.Collect(2, GCCollectionMode.Forced, false);
+    }
+
+    private void UpdateHudMonitoring(Settings settings)
+    {
+        _hudMonitor?.SetEnabled(settings.HideHudTaskbar || settings.BlockHudCursor || settings.AutoStandbyOnHudDisconnect);
+    }
+
+    private void ApplyHudState(WinForms.Screen? screen, bool layoutChanged)
+    {
+        if (_mainWindow == null)
+            return;
+
+        Settings settings = _mainWindow.Settings;
+        _hudTaskbar.Refresh(settings.HideHudTaskbar ? screen : null);
+        _hudCursor.Refresh(settings.BlockHudCursor ? screen : null);
+        _mainWindow.UpdateHudState(screen, layoutChanged);
     }
 
     private void SetupTrayIcon()
@@ -121,7 +142,8 @@ public partial class App : Application
         menu.Items.Add(new WinForms.ToolStripSeparator());
 
         // 菜单项
-        menu.Items.Add(CreateMenuItem("显隐主窗口", "☀", (s, e) => ToggleWindow()));
+        WinForms.ToolStripMenuItem toggleItem = CreateMenuItem("显隐主窗口", "☀", (s, e) => ToggleWindow());
+        menu.Items.Add(toggleItem);
 
         // 窗口位置子菜单
         WinForms.ToolStripMenuItem posMenu = new WinForms.ToolStripMenuItem("  📍  窗口位置")
@@ -198,6 +220,13 @@ public partial class App : Application
         }
 
         menu.Items.Add(posMenu);
+        menu.Opening += (_, _) =>
+        {
+            bool standby = _mainWindow?.IsInStandby == true;
+            toggleItem.Text = standby ? "  等待小屏连接" : "  ☀  显隐主窗口";
+            toggleItem.Enabled = !standby;
+            posMenu.Enabled = !standby;
+        };
 
         menu.Items.Add(CreateMenuItem("设置", "⚙", (s, e) => OpenSettings()));
 
@@ -301,7 +330,9 @@ public partial class App : Application
 
     private void ToggleWindow()
     {
-        if (_mainWindow == null) return;
+        if (_mainWindow == null || _mainWindow.IsInStandby)
+            return;
+
         if (_mainWindow.IsVisible)
             _mainWindow.Hide();
         else
@@ -312,7 +343,11 @@ public partial class App : Application
     {
         if (_mainWindow == null) return;
         SettingsWindow settingsWindow = new SettingsWindow(_mainWindow.Settings,
-            onSaved: newSettings => _mainWindow.ApplySettings(newSettings),
+            onSaved: newSettings =>
+            {
+                _mainWindow.ApplySettings(newSettings);
+                UpdateHudMonitoring(newSettings);
+            },
             onPresetsChanged: () => RefreshTrayMenu(),
             onLedModeTest: mode => _mainWindow.ViewModel.SetLedMode(mode));
         settingsWindow.Show();
@@ -323,16 +358,7 @@ public partial class App : Application
     /// </summary>
     private void RestartApp()
     {
-        try
-        {
-            string exePath = Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
-            if (!string.IsNullOrEmpty(exePath))
-            {
-                Process.Start(exePath);
-            }
-        }
-        catch { }
-
+        _restartRequested = true;
         _mainWindow?.ExitApp();
     }
 
@@ -367,10 +393,24 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _hudMonitor?.Dispose();
+        _hudCursor.Dispose();
+        _hudTaskbar.Dispose();
         _trayIcon?.Dispose();
-        _mutex?.ReleaseMutex();
+        if (_ownsMutex)
+            _mutex?.ReleaseMutex();
+
         _mutex?.Dispose();
         base.OnExit(e);
+
+        if (_restartRequested && Environment.ProcessPath is string exePath)
+        {
+            try
+            {
+                Process.Start(exePath);
+            }
+            catch { }
+        }
     }
 }
 

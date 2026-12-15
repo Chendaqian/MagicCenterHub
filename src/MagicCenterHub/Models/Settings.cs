@@ -21,6 +21,21 @@ public class Settings
     public bool WindowTopMost { get; set; } = true;
 
     /// <summary>
+    /// 在程序运行期间隐藏 Lenovo MagicBay HUD 的任务栏。
+    /// </summary>
+    public bool HideHudTaskbar { get; set; }
+
+    /// <summary>
+    /// 在程序运行期间阻止鼠标进入 HUD 副屏。
+    /// </summary>
+    public bool BlockHudCursor { get; set; }
+
+    /// <summary>
+    /// 小屏断开时进入托盘待机，重新连接后恢复。
+    /// </summary>
+    public bool AutoStandbyOnHudDisconnect { get; set; }
+
+    /// <summary>
     /// CPU 温度上限（进度条满值，摄氏度）
     /// </summary>
     public double CpuMaxTempC { get; set; } = 100;

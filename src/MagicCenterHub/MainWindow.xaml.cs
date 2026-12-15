@@ -2,8 +2,10 @@ using MagicCenterHub.Models;
 using MagicCenterHub.Services;
 using MagicCenterHub.ViewModels;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using Drawing = System.Drawing;
 using WinForms = System.Windows.Forms;
@@ -15,13 +17,19 @@ namespace MagicCenterHub;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private const string TargetDisplayName = "Lenovo MagicBay HUD";
-    private const double HudPositionOffsetX = -1;
-    private const double HudPositionOffsetY = -2;
+    private const int HudPositionOffsetX = -1;
+    private const int HudPositionOffsetY = -2;
+    private const int SwShowNoActivate = 4;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
     private readonly MainViewModel _viewModel;
     private readonly HardwareMonitorService _hwMonitor;
     private readonly NamedPipeListenerService _pipeListener;
     private readonly Settings _settings;
+    private readonly HudTaskbarService _hudTaskbar;
+    private readonly Size _hudSize;
+    private bool? _standby;
+    private bool _followHudPosition;
     private bool _isLedRunning;
     private bool _isFullScreen;
     private double _normalLeft;
@@ -39,37 +47,72 @@ public partial class MainWindow : Window
     /// </summary>
     public Settings Settings => _settings;
 
+    internal bool IsInStandby => _standby == true;
+
     /// <summary>
     /// 初始化主窗口
     /// </summary>
-    public MainWindow(Settings settings)
+    internal MainWindow(Settings settings, HudTaskbarService hudTaskbar)
     {
         InitializeComponent();
+        _hudSize = new Size(Width, Height);
         _settings = settings;
+        _hudTaskbar = hudTaskbar;
         _viewModel = new MainViewModel(settings);
         DataContext = _viewModel;
 
+        Topmost = settings.WindowTopMost;
         _hwMonitor = new HardwareMonitorService();
+        _hwMonitor.DataUpdated += _viewModel.UpdateHardwareData;
         _pipeListener = new NamedPipeListenerService();
+        _pipeListener.HookMessageReceived += msg =>
+            Dispatcher.InvokeAsync(() => _viewModel.HandleHookMessage(msg));
+        _pipeListener.Start();
     }
 
-    private void Window_Loaded(object sender, RoutedEventArgs e)
+    internal void UpdateHudState(WinForms.Screen? screen, bool layoutChanged)
     {
-        Topmost = _settings.WindowTopMost;
-        RestoreWindowPosition();
-
-        // 硬件采集
-        _hwMonitor.DataUpdated += _viewModel.UpdateHardwareData;
-        _hwMonitor.Start(_settings.PollIntervalMs);
-
-        // 命名管道
-        _pipeListener.HookMessageReceived += (msg) =>
+        bool standby = _settings.AutoStandbyOnHudDisconnect && screen == null;
+        if (_standby == standby)
         {
-            Dispatcher.Invoke(() => _viewModel.HandleHookMessage(msg));
-        };
-        _pipeListener.Start();
+            if (_settings.AutoStandbyOnHudDisconnect && screen != null && (layoutChanged || _followHudPosition))
+                SetHudPosition(screen);
 
-        // LED 动画循环
+            return;
+        }
+
+        bool resuming = IsInStandby;
+        _standby = standby;
+        if (standby)
+        {
+            Hide();
+            StopLedAnimation();
+            _viewModel.PauseLed();
+            _hwMonitor.Stop();
+            return;
+        }
+
+        if (screen != null)
+        {
+            if (resuming)
+                Show(); // 隐藏期间修改 WPF 的 WindowState 不一定能还原原生窗口。
+
+            SetHudPosition(screen);
+        }
+        else if (resuming)
+        {
+            if (_isFullScreen)
+                ToggleFullScreen();
+
+            CenterOnPrimaryScreen();
+        }
+        else
+            RestoreWindowPosition();
+
+        _viewModel.ResumeLed();
+        if (!IsVisible)
+            Show();
+        _hwMonitor.Start(_settings.PollIntervalMs);
         StartLedAnimation();
     }
 
@@ -97,7 +140,12 @@ public partial class MainWindow : Window
     {
         RestoreNormalWindowState();
         Focus();
+        bool wasFollowing = _followHudPosition;
+        Point start = new(Left, Top);
+        _followHudPosition = false;
         DragMove();
+        if (start.X == Left && start.Y == Top)
+            _followHudPosition = wasFollowing;
     }
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -129,9 +177,7 @@ public partial class MainWindow : Window
                 return;
         }
 
-        Left = left;
-        Top = top;
-        SaveWindowPosition();
+        MoveToPosition(left, top);
         e.Handled = true;
     }
 
@@ -168,12 +214,6 @@ public partial class MainWindow : Window
 
     private void RestoreWindowPosition()
     {
-        // 每次启动都按 HUD 当前的屏幕布局定位，避免显示器排列变化后沿用旧绝对坐标。
-        if (TrySetHudPosition())
-        {
-            return;
-        }
-
         // HUD 未连接或无法识别时，回退到用户保存的位置。
         if (!double.IsNaN(_settings.WindowLeft) && !double.IsNaN(_settings.WindowTop) &&
             _settings.WindowLeft != -1 && _settings.WindowTop != -1)
@@ -188,20 +228,65 @@ public partial class MainWindow : Window
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
     }
 
-    private bool TrySetHudPosition()
+    private Matrix GetWindowTransform()
     {
-        WinForms.Screen? hudScreen = DisplayLocator.FindScreen(TargetDisplayName);
-        if (hudScreen == null)
+        // 从托盘首次恢复时窗口尚未显示，先创建句柄以获取实际 DPI。
+        nint handle = new WindowInteropHelper(this).EnsureHandle();
+
+        return HwndSource.FromHwnd(handle)?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
+    }
+
+    private bool SetHudPosition(WinForms.Screen hudScreen)
+    {
+        _followHudPosition = true;
+        RestoreNormalWindowState();
+        int x = hudScreen.Bounds.Left + HudPositionOffsetX;
+        int y = hudScreen.Bounds.Top + HudPositionOffsetY;
+        if (_isFullScreen)
+        {
+            Matrix transform = GetWindowTransform();
+            _normalLeft = x / transform.M11;
+            _normalTop = y / transform.M22;
+
+            return ApplyFullScreenBounds(hudScreen);
+        }
+
+        Width = _hudSize.Width;
+        Height = _hudSize.Height;
+
+        return MoveToScreenPoint(x, y);
+    }
+
+    private bool MoveToScreenPoint(int x, int y)
+    {
+        Matrix transform = GetWindowTransform();
+        int width = (int)Math.Round(Width * transform.M11);
+        int height = (int)Math.Round(Height * transform.M22);
+        nint handle = new WindowInteropHelper(this).Handle;
+        if (IsIconic(handle) || IsZoomed(handle))
             return false;
 
-        Drawing.Rectangle bounds = hudScreen.Bounds;
-        // 窗口此时仍使用启动屏幕的 DPI；先反算 DIP，避免跨屏时坐标被再次缩放。
-        Matrix transform = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice
-            ?? Matrix.Identity;
-        Left = (bounds.Left + HudPositionOffsetX) / transform.M11;
-        Top = (bounds.Top + HudPositionOffsetY) / transform.M22;
-        return true;
+        if (GetWindowRect(handle, out NativeRect rect) && rect.Left == x && rect.Top == y &&
+            rect.Right - rect.Left == width && rect.Bottom - rect.Top == height)
+            return true;
+
+        return SetWindowPos(handle, 0, x, y, width, height, SwpNoZOrder | SwpNoActivate);
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(nint handle);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsZoomed(nint handle);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint handle, int command);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(nint handle, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint handle, nint insertAfter, int x, int y, int width, int height, uint flags);
 
     private bool TrySetBestScreenPosition()
     {
@@ -210,19 +295,20 @@ public partial class MainWindow : Window
             return false;
 
         System.Drawing.Rectangle area = bestScreen.WorkingArea;
-        Left = area.Left;
-        Top = area.Top;
-        return true;
+
+        return MoveToScreenPoint(area.Left, area.Top);
     }
 
     private System.Windows.Forms.Screen? FindBestScreen()
     {
         System.Windows.Forms.Screen? bestScreen = null;
         double bestDiff = double.MaxValue;
+        Matrix transform = GetWindowTransform();
 
-        foreach (System.Windows.Forms.Screen screen in System.Windows.Forms.Screen.AllScreens)
+        foreach (WinForms.Screen screen in DisplayLocator.GetScreens())
         {
-            double diff = Math.Abs(screen.Bounds.Width - Width) + Math.Abs(screen.Bounds.Height - Height);
+            double diff = Math.Abs(screen.Bounds.Width - Width * transform.M11) +
+                Math.Abs(screen.Bounds.Height - Height * transform.M22);
             if (diff < bestDiff)
             {
                 bestDiff = diff;
@@ -238,12 +324,20 @@ public partial class MainWindow : Window
     public void MoveToAutoPosition()
     {
         RestoreNormalWindowState();
-        if (TrySetHudPosition() || TrySetBestScreenPosition())
+        WinForms.Screen? hudScreen = DisplayLocator.FindHudScreen();
+        bool positioned = hudScreen != null
+            ? SetHudPosition(hudScreen)
+            : !_settings.AutoStandbyOnHudDisconnect && TrySetBestScreenPosition();
+        if (positioned)
             SaveWindowPosition();
     }
 
     private void SaveWindowPosition()
     {
+        if (IsInStandby || IsIconic(new WindowInteropHelper(this).Handle) ||
+            (_settings.AutoStandbyOnHudDisconnect && DisplayLocator.FindHudScreen() == null))
+            return;
+
         RestoreNormalWindowState();
         _settings.WindowLeft = Left;
         _settings.WindowTop = Top;
@@ -252,10 +346,13 @@ public partial class MainWindow : Window
 
     private void RestoreNormalWindowState()
     {
-        if (WindowState == WindowState.Normal)
-            return;
+        // 热插拔后 WPF 可能报告 Normal，但 Windows 仍在显示最小化图标。
+        nint handle = new WindowInteropHelper(this).Handle;
+        if (IsVisible && (IsIconic(handle) || IsZoomed(handle)))
+            ShowWindow(handle, SwShowNoActivate);
 
-        WindowState = WindowState.Normal;
+        if (WindowState != WindowState.Normal)
+            WindowState = WindowState.Normal;
     }
 
     /// <summary>
@@ -280,24 +377,21 @@ public partial class MainWindow : Window
             _normalWidth = Width;
             _normalHeight = Height;
 
-            // 获取当前窗口中心点所在的屏幕
-            Drawing.Point center = new Drawing.Point(
-                (int)(Left + Width / 2),
-                (int)(Top + Height / 2));
-            WinForms.Screen screen = WinForms.Screen.FromPoint(center);
-            Drawing.Rectangle workArea = screen.WorkingArea;
-
-            // 考虑 DPI 缩放
-            double scale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
-
-            // 最大化到屏幕工作区域（排除任务栏）
-            Left = workArea.Left / scale;
-            Top = workArea.Top / scale;
-            Width = workArea.Width / scale;
-            Height = workArea.Height / scale;
-
+            ApplyFullScreenBounds(WinForms.Screen.FromHandle(new WindowInteropHelper(this).Handle));
             _isFullScreen = true;
         }
+    }
+
+    private bool ApplyFullScreenBounds(WinForms.Screen screen)
+    {
+        Drawing.Rectangle area = _hudTaskbar.HasHiddenTaskbar(screen)
+            ? screen.Bounds
+            : screen.WorkingArea;
+        Matrix transform = GetWindowTransform();
+        Width = area.Width / transform.M11;
+        Height = area.Height / transform.M22;
+
+        return MoveToScreenPoint(area.Left, area.Top);
     }
 
     /// <summary>
@@ -314,15 +408,22 @@ public partial class MainWindow : Window
     /// </summary>
     public void MoveToPrimaryScreenCenter()
     {
-        System.Windows.Forms.Screen? primary = System.Windows.Forms.Screen.PrimaryScreen;
-        if (primary == null) return;
+        CenterOnPrimaryScreen();
+        SaveWindowPosition();
+    }
 
+    private void CenterOnPrimaryScreen()
+    {
+        WinForms.Screen? primary = WinForms.Screen.PrimaryScreen;
+        if (primary == null)
+            return;
+
+        _followHudPosition = false;
         RestoreNormalWindowState();
         System.Drawing.Rectangle area = primary.WorkingArea;
-        double scale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
+        double scale = GetWindowTransform().M11;
         Left = area.Left / scale + (area.Width / scale - Width) / 2;
         Top = area.Top / scale + (area.Height / scale - Height) / 2;
-        SaveWindowPosition();
     }
 
     /// <summary>
@@ -330,6 +431,7 @@ public partial class MainWindow : Window
     /// </summary>
     public void MoveToPosition(double left, double top)
     {
+        _followHudPosition = false;
         RestoreNormalWindowState();
         Left = left;
         Top = top;

@@ -23,6 +23,8 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     private ILedEffect _ledEffect;
     private DateTime _ledStartTime = DateTime.Now;
     private DispatcherTimer? _ledIdleTimer;
+    private DateTime? _ledPausedAt;
+    private bool _resumeIdleTimer;
 
     // LED 颜色
     private Color _ledGreen = Colors.Black;
@@ -101,14 +103,8 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         _ledEffect = LedEffectFactory.Create(_currentLedMode);
 
         // 初始化空闲恢复定时器
-        if (settings.LedIdleRestoreSeconds > 0)
-        {
-            _ledIdleTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromSeconds(settings.LedIdleRestoreSeconds)
-            };
-            _ledIdleTimer.Tick += OnLedIdleTimeout;
-        }
+        _ledIdleTimer = new DispatcherTimer();
+        _ledIdleTimer.Tick += OnLedIdleTimeout;
     }
 
     /// <summary>
@@ -244,9 +240,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         _currentLedMode = mode;
         _ledEffect = LedEffectFactory.Create(mode);
-        _ledStartTime = DateTime.Now;
-
-        // 重置空闲定时器
+        _ledStartTime = _ledPausedAt ?? DateTime.Now;
         ResetLedIdleTimer();
     }
 
@@ -255,10 +249,40 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     private void ResetLedIdleTimer()
     {
-        if (_ledIdleTimer == null) return;
+        if (_ledIdleTimer == null)
+            return;
 
         _ledIdleTimer.Stop();
+        if (_ledPausedAt.HasValue)
+        {
+            _resumeIdleTimer = true;
+            return;
+        }
+
+        if (_settings.LedIdleRestoreSeconds <= 0)
+            return;
+
+        TimeSpan remaining = TimeSpan.FromSeconds(_settings.LedIdleRestoreSeconds) - (DateTime.Now - _ledStartTime);
+        _ledIdleTimer.Interval = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
         _ledIdleTimer.Start();
+    }
+
+    internal void PauseLed()
+    {
+        _ledPausedAt = DateTime.Now;
+        _resumeIdleTimer = _ledIdleTimer?.IsEnabled == true;
+        _ledIdleTimer?.Stop();
+    }
+
+    internal void ResumeLed()
+    {
+        if (_ledPausedAt is not DateTime pausedAt)
+            return;
+
+        _ledStartTime += DateTime.Now - pausedAt;
+        _ledPausedAt = null;
+        if (_resumeIdleTimer)
+            ResetLedIdleTimer();
     }
 
     /// <summary>

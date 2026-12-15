@@ -7,7 +7,7 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" Focusable="True"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         Topmost="True" ShowInTaskbar="False"
-        Loaded="Window_Loaded" Closing="Window_Closing" MouseLeftButtonDown="Window_MouseLeftButtonDown"
+        Closing="Window_Closing" MouseLeftButtonDown="Window_MouseLeftButtonDown"
         MouseRightButtonDown="Window_MouseRightButtonDown" PreviewKeyDown="Window_PreviewKeyDown">
     <Window.Resources>
         <utils:PercentToWidthConverter x:Key="PercentToWidthConverter" />

@@ -11,8 +11,8 @@ namespace MagicCenterHub.Services;
 public sealed class HardwareMonitorService : IDisposable
 {
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
-    private PeriodicTimer? _timer;
-    private Task? _worker;
+    private volatile PeriodicTimer? _timer;
+    private Task _worker = Task.CompletedTask;
     private int _restartRequested;
 
     public event Action<HardwareData>? DataUpdated;
@@ -25,7 +25,14 @@ public sealed class HardwareMonitorService : IDisposable
         PeriodicTimer timer = new(TimeSpan.FromMilliseconds(Math.Max(500, intervalMs)));
         _timer = timer;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
-        _worker = Task.Run(() => PollAsync(timer));
+        // 等上一轮释放传感器后再采集，避免快速插拔时同时打开两个 Computer。
+        Task previousWorker = _worker;
+        _worker = Task.Run(async () =>
+        {
+            await previousWorker;
+            if (_timer == timer)
+                await PollAsync(timer);
+        });
     }
 
     public void UpdateInterval(int intervalMs)
@@ -74,15 +81,30 @@ public sealed class HardwareMonitorService : IDisposable
         }
         finally
         {
-            provider?.Dispose();
+            try
+            {
+                provider?.Dispose();
+            }
+            catch (Exception error)
+            {
+                Trace.TraceWarning($"释放硬件传感器失败：{error.Message}");
+            }
         }
+    }
+
+    public void Stop()
+    {
+        if (_timer == null)
+            return;
+
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        _timer.Dispose();
+        _timer = null;
     }
 
     public void Dispose()
     {
-        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
-        _timer?.Dispose();
-        _timer = null;
-        _worker?.GetAwaiter().GetResult();
+        Stop();
+        _worker.GetAwaiter().GetResult();
     }
 }

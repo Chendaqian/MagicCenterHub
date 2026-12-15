@@ -92,12 +92,15 @@ public partial class SettingsWindow : Window
 
         // 窗口置顶
         ChkTopMost.IsChecked = _settings.WindowTopMost;
+        ChkHideHudTaskbar.IsChecked = _settings.HideHudTaskbar;
+        ChkBlockHudCursor.IsChecked = _settings.BlockHudCursor;
+        ChkHudStandby.IsChecked = _settings.AutoStandbyOnHudDisconnect;
 
         // 窗口位置
-        if (!double.IsNaN(_settings.WindowLeft))
-            TxtWinLeft.Text = _settings.WindowLeft.ToString("F0");
-        if (!double.IsNaN(_settings.WindowTop))
-            TxtWinTop.Text = _settings.WindowTop.ToString("F0");
+        if (_settings.AutoStandbyOnHudDisconnect && Application.Current.MainWindow is MainWindow { IsInStandby: false } main)
+            ShowPosition(main.Left, main.Top);
+        else
+            ShowPosition(_settings.WindowLeft, _settings.WindowTop);
 
         // 采集间隔
         TxtPollInterval.Text = _settings.PollIntervalMs.ToString();
@@ -124,17 +127,38 @@ public partial class SettingsWindow : Window
         PresetList.ItemsSource = _settings.PositionPresets;
     }
 
+    private bool CheckWindowPositionAvailable()
+    {
+        if (Application.Current.MainWindow is not MainWindow { IsInStandby: true })
+            return true;
+
+        ShowError("小屏待机中，连接后可操作窗口位置。");
+
+        return false;
+    }
+
     private void CapturePos_Click(object sender, RoutedEventArgs e)
     {
+        if (!CheckWindowPositionAvailable())
+            return;
+
         if (Application.Current.MainWindow is MainWindow main)
-        {
-            TxtWinLeft.Text = main.Left.ToString("F0");
-            TxtWinTop.Text = main.Top.ToString("F0");
-        }
+            ShowPosition(main.Left, main.Top);
+    }
+
+    private void ShowPosition(double left, double top)
+    {
+        if (!double.IsNaN(left))
+            TxtWinLeft.Text = left.ToString("0.##");
+        if (!double.IsNaN(top))
+            TxtWinTop.Text = top.ToString("0.##");
     }
 
     private void SavePreset_Click(object sender, RoutedEventArgs e)
     {
+        if (!CheckWindowPositionAvailable())
+            return;
+
         string name = TxtPresetName.Text?.Trim() ?? "";
         if (string.IsNullOrEmpty(name))
         {
@@ -171,6 +195,9 @@ public partial class SettingsWindow : Window
 
     private void GotoPreset_Click(object sender, RoutedEventArgs e)
     {
+        if (!CheckWindowPositionAvailable())
+            return;
+
         if (sender is FrameworkElement btn && btn.Tag is WindowPositionPreset preset)
         {
             if (Application.Current.MainWindow is MainWindow main)
@@ -316,6 +343,9 @@ public partial class SettingsWindow : Window
         _settings.WindowLeft = defaults.WindowLeft;
         _settings.WindowTop = defaults.WindowTop;
         _settings.WindowTopMost = defaults.WindowTopMost;
+        _settings.HideHudTaskbar = defaults.HideHudTaskbar;
+        _settings.BlockHudCursor = defaults.BlockHudCursor;
+        _settings.AutoStandbyOnHudDisconnect = defaults.AutoStandbyOnHudDisconnect;
         _settings.CpuMaxTempC = defaults.CpuMaxTempC;
         _settings.GpuMaxTempC = defaults.GpuMaxTempC;
         _settings.PollIntervalMs = defaults.PollIntervalMs;
@@ -358,6 +388,9 @@ public partial class SettingsWindow : Window
 
         // 窗口置顶
         _settings.WindowTopMost = ChkTopMost.IsChecked == true;
+        _settings.HideHudTaskbar = ChkHideHudTaskbar.IsChecked == true;
+        _settings.BlockHudCursor = ChkBlockHudCursor.IsChecked == true;
+        _settings.AutoStandbyOnHudDisconnect = ChkHudStandby.IsChecked == true;
 
         // 窗口位置
         if (double.TryParse(TxtWinLeft.Text, out double winLeft))

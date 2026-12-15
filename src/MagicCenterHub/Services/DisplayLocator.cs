@@ -1,16 +1,23 @@
+using System.Drawing;
 using System.Runtime.InteropServices;
 using WinForms = System.Windows.Forms;
 
 namespace MagicCenterHub.Services;
+
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct NativeRect(int Left, int Top, int Right, int Bottom);
 
 /// <summary>
 /// 根据 Windows 显示设备名称查找对应屏幕。
 /// </summary>
 internal static class DisplayLocator
 {
+    private const string HudDisplayName = "Lenovo MagicBay HUD";
     private const uint DisplayDeviceAttachedToDesktop = 0x00000001;
 
-    public static WinForms.Screen? FindScreen(string displayName)
+    internal static WinForms.Screen? FindHudScreen() => FindScreen(HudDisplayName);
+
+    private static WinForms.Screen? FindScreen(string displayName)
     {
         for (uint adapterIndex = 0; ; adapterIndex++)
         {
@@ -24,13 +31,37 @@ internal static class DisplayLocator
             if (ContainsName(adapter.DeviceString, displayName) ||
                 HasMatchingMonitor(adapter.DeviceName, displayName))
             {
-                return WinForms.Screen.AllScreens.FirstOrDefault(screen =>
+                WinForms.Screen? match = GetScreens().FirstOrDefault(screen =>
                     string.Equals(screen.DeviceName, adapter.DeviceName, StringComparison.OrdinalIgnoreCase));
+                if (match != null)
+                    return match;
             }
         }
 
         return null;
     }
+
+    internal static List<WinForms.Screen> GetScreens()
+    {
+        // 热插拔后 AllScreens 可能仍保留上一次的设备编号和坐标。
+        List<WinForms.Screen> screens = new(2);
+        bool AddScreen(nint monitor, nint dc, in NativeRect bounds, nint data)
+        {
+            Point center = new((bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2);
+            screens.Add(WinForms.Screen.FromPoint(center));
+
+            return true;
+        }
+
+        EnumDisplayMonitors(0, 0, AddScreen, 0);
+
+        return screens;
+    }
+
+    private delegate bool MonitorEnumProc(nint monitor, nint dc, in NativeRect bounds, nint data);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumDisplayMonitors(nint dc, nint clip, MonitorEnumProc callback, nint data);
 
     private static bool HasMatchingMonitor(string adapterName, string displayName)
     {
