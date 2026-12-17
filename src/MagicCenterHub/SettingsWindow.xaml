@@ -424,29 +424,25 @@
                             <Border Style="{StaticResource AboutCard}">
                                 <StackPanel>
                                     <TextBlock Text="声明" Style="{StaticResource AboutHeading}" />
-                                    <WrapPanel HorizontalAlignment="Left">
-                                        <Button Style="{StaticResource DeclarationImageButton}" Click="AboutBadge_Click"
+                                    <StackPanel>
+                                        <Image Source="Resources/About/NoElectron_W.png" Height="30" HorizontalAlignment="Left" Stretch="Uniform"
+                                               Margin="0,8" AutomationProperties.Name="No Electron" />
+                                        <Button Style="{StaticResource DeclarationImageButton}" Click="AboutBadge_Click" Margin="0,8" HorizontalAlignment="Left"
                                                 Tag="https://creativecommons.org/licenses/by/4.0/deed.zh-hans"
                                                 AutomationProperties.Name="CC BY 4.0 许可参考">
                                             <Image Source="Resources/About/cc-by-4.0.png" Width="88" Height="31" Stretch="Uniform" />
                                         </Button>
-                                        <Button Style="{StaticResource DeclarationImageButton}" Click="AboutBadge_Click"
+                                        <Button Style="{StaticResource DeclarationImageButton}" Click="AboutBadge_Click" Margin="0,8" HorizontalAlignment="Left"
                                                 Tag="https://github.com/Chendaqian/MagicCenterHub/blob/master/LICENSE.txt"
                                                 AutomationProperties.Name="MagicCenterHub 的 MIT 许可证">
                                             <Image Source="Resources/About/mit-white.png" Height="28" Stretch="Uniform" />
                                         </Button>
-                                        <Button Style="{StaticResource DeclarationImageButton}" Click="AboutBadge_Click" Margin="0"
+                                        <Button Style="{StaticResource DeclarationImageButton}" Click="AboutBadge_Click" Margin="0,8" HorizontalAlignment="Left"
                                                 Tag="https://digital-strategy.ec.europa.eu/en/policies/eu-icons-labelling-ai-generated-content"
                                                 AutomationProperties.Name="欧盟 AI 内容标识示例">
-                                            <Image Width="220" Height="70" Stretch="Uniform">
-                                                <Image.Source>
-                                                    <BitmapImage UriSource="Resources/About/eu-ai-generated-white.png" DecodePixelWidth="660" />
-                                                </Image.Source>
-                                            </Image>
+                                            <Image Source="Resources/About/eu-ai-generated-white.png" Width="172" Height="33" Stretch="Uniform" />
                                         </Button>
-                                    </WrapPanel>
-                                    <TextBlock Text="项目采用 MIT 许可。CC BY 4.0 与 AI 标识供查阅相应说明。"
-                                               Style="{StaticResource SupportingText}" Margin="0,3,0,0" />
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
