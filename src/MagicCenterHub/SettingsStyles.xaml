@@ -253,6 +253,9 @@
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource SettingsText}" />
                         </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -361,6 +364,17 @@
         <Setter Property="Background" Value="{StaticResource SettingsLine}" />
         <Setter Property="Height" Value="1" />
         <Setter Property="Margin" Value="0,9" />
+    </Style>
+    <Style x:Key="SubSettingRow" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{StaticResource SettingsLine}" />
+        <Setter Property="BorderThickness" Value="2,0,0,0" />
+        <Setter Property="Margin" Value="6,10,0,0" />
+        <Setter Property="Padding" Value="14,2,0,2" />
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.48" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
     <Style x:Key="FieldLabel" TargetType="Label">
         <Setter Property="Padding" Value="0" />

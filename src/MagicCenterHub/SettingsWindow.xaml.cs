@@ -93,6 +93,7 @@ public partial class SettingsWindow : Window
         // 窗口置顶
         ChkTopMost.IsChecked = _settings.WindowTopMost;
         ChkHideHudTaskbar.IsChecked = _settings.HideHudTaskbar;
+        ChkRestoreHudTaskbarOnExit.IsChecked = _settings.RestoreHudTaskbarOnExit;
         ChkBlockHudCursor.IsChecked = _settings.BlockHudCursor;
         ChkHudStandby.IsChecked = _settings.AutoStandbyOnHudDisconnect;
 
@@ -344,6 +345,7 @@ public partial class SettingsWindow : Window
         _settings.WindowTop = defaults.WindowTop;
         _settings.WindowTopMost = defaults.WindowTopMost;
         _settings.HideHudTaskbar = defaults.HideHudTaskbar;
+        _settings.RestoreHudTaskbarOnExit = defaults.RestoreHudTaskbarOnExit;
         _settings.BlockHudCursor = defaults.BlockHudCursor;
         _settings.AutoStandbyOnHudDisconnect = defaults.AutoStandbyOnHudDisconnect;
         _settings.CpuMaxTempC = defaults.CpuMaxTempC;
@@ -389,6 +391,7 @@ public partial class SettingsWindow : Window
         // 窗口置顶
         _settings.WindowTopMost = ChkTopMost.IsChecked == true;
         _settings.HideHudTaskbar = ChkHideHudTaskbar.IsChecked == true;
+        _settings.RestoreHudTaskbarOnExit = ChkRestoreHudTaskbarOnExit.IsChecked == true;
         _settings.BlockHudCursor = ChkBlockHudCursor.IsChecked == true;
         _settings.AutoStandbyOnHudDisconnect = ChkHudStandby.IsChecked == true;
 

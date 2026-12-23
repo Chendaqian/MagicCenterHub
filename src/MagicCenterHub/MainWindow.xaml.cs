@@ -17,8 +17,7 @@ namespace MagicCenterHub;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private const int HudPositionOffsetX = -1;
-    private const int HudPositionOffsetY = -2;
+    private const int HudHorizontalOverhangDip = 1;
     private const int SwShowNoActivate = 4;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
@@ -205,6 +204,7 @@ public partial class MainWindow : Window
     public void ExitApp()
     {
         SaveWindowPosition();
+        Hide();
         StopLedAnimation();
         _viewModel.Dispose();
         _hwMonitor.Dispose();
@@ -240,21 +240,24 @@ public partial class MainWindow : Window
     {
         _followHudPosition = true;
         RestoreNormalWindowState();
-        int x = hudScreen.Bounds.Left + HudPositionOffsetX;
-        int y = hudScreen.Bounds.Top + HudPositionOffsetY;
+        Drawing.Rectangle bounds = hudScreen.Bounds;
+        Matrix transform = GetWindowTransform();
+        int horizontalOverhang = (int)Math.Round(HudHorizontalOverhangDip * transform.M11);
+        int x = bounds.Left - horizontalOverhang;
         if (_isFullScreen)
         {
-            Matrix transform = GetWindowTransform();
             _normalLeft = x / transform.M11;
-            _normalTop = y / transform.M22;
+            _normalTop = bounds.Top / transform.M22;
 
             return ApplyFullScreenBounds(hudScreen);
         }
 
-        Width = _hudSize.Width;
-        Height = _hudSize.Height;
+        int width = Math.Min((int)Math.Round(_hudSize.Width * transform.M11), bounds.Width + horizontalOverhang * 2);
+        int height = Math.Min((int)Math.Round(_hudSize.Height * transform.M22), bounds.Height);
+        Width = width / transform.M11;
+        Height = height / transform.M22;
 
-        return MoveToScreenPoint(x, y);
+        return MoveToScreenBounds(x, bounds.Top, width, height);
     }
 
     private bool MoveToScreenPoint(int x, int y)
@@ -262,7 +265,13 @@ public partial class MainWindow : Window
         Matrix transform = GetWindowTransform();
         int width = (int)Math.Round(Width * transform.M11);
         int height = (int)Math.Round(Height * transform.M22);
-        nint handle = new WindowInteropHelper(this).Handle;
+
+        return MoveToScreenBounds(x, y, width, height);
+    }
+
+    private bool MoveToScreenBounds(int x, int y, int width, int height)
+    {
+        nint handle = new WindowInteropHelper(this).EnsureHandle();
         if (IsIconic(handle) || IsZoomed(handle))
             return false;
 
@@ -391,7 +400,7 @@ public partial class MainWindow : Window
         Width = area.Width / transform.M11;
         Height = area.Height / transform.M22;
 
-        return MoveToScreenPoint(area.Left, area.Top);
+        return MoveToScreenBounds(area.Left, area.Top, area.Width, area.Height);
     }
 
     /// <summary>

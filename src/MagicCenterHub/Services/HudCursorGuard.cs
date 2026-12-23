@@ -77,7 +77,7 @@ internal sealed class HudCursorGuard : IDisposable
         if (code == 0 && message == WmMouseMove)
         {
             Point target = Marshal.PtrToStructure<Point>(data); // MSLLHOOKSTRUCT 的首字段是屏幕坐标。
-            if (_hud.Contains(target))
+            if (ShouldBlock(target, _hud, _allowed))
             {
                 MoveToEdge(target);
 
@@ -95,12 +95,59 @@ internal sealed class HudCursorGuard : IDisposable
         nint previous = SetThreadDpiAwarenessContext(PerMonitorAwareV2);
         try
         {
-            SetPhysicalCursorPos(edge.X, edge.Y);
+            if (!GetPhysicalCursorPos(out Point current) || current != edge)
+                SetPhysicalCursorPos(edge.X, edge.Y);
         }
         finally
         {
             SetThreadDpiAwarenessContext(previous);
         }
+    }
+
+    internal static bool ShouldBlock(Point target, Rectangle hud, Rectangle[] screens)
+    {
+        if (screens.Length == 0 || hud.IsEmpty)
+            return false;
+
+        foreach (Rectangle screen in screens)
+        {
+            if (screen.Contains(target))
+                return false;
+        }
+
+        if (hud.Contains(target))
+            return true;
+
+        // Windows 11 的跨屏光标辅助会在钩子放行后把死区坐标跳进 HUD，
+        // 在此处拦截朝向 HUD 一侧越界进入死区的移动，避免光标被拉向 HUD 下方。
+        Rectangle nearestScreen = FindNearestScreen(target, screens);
+        bool blockedTop = hud.Bottom <= nearestScreen.Top && target.Y < nearestScreen.Top;
+        bool blockedBottom = hud.Top >= nearestScreen.Bottom && target.Y >= nearestScreen.Bottom;
+        bool blockedLeft = hud.Right <= nearestScreen.Left && target.X < nearestScreen.Left;
+        bool blockedRight = hud.Left >= nearestScreen.Right && target.X >= nearestScreen.Right;
+
+        return blockedTop || blockedBottom || blockedLeft || blockedRight;
+    }
+
+    private static Rectangle FindNearestScreen(Point target, Rectangle[] screens)
+    {
+        Rectangle nearest = screens[0];
+        long bestDistance = long.MaxValue;
+        foreach (Rectangle screen in screens)
+        {
+            int x = Math.Clamp(target.X, screen.Left, screen.Right - 1);
+            int y = Math.Clamp(target.Y, screen.Top, screen.Bottom - 1);
+            long dx = x - target.X;
+            long dy = y - target.Y;
+            long distance = dx * dx + dy * dy;
+            if (distance < bestDistance)
+            {
+                nearest = screen;
+                bestDistance = distance;
+            }
+        }
+
+        return nearest;
     }
 
     internal static Point NearestPoint(Point target, Rectangle[] screens)

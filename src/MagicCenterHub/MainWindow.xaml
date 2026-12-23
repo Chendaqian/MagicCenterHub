@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:MagicCenterHub"
         xmlns:utils="clr-namespace:MagicCenterHub.Utils"
-        Title="MagicCenterHub" Width="1428" Height="284"
+        Title="MagicCenterHub" Width="1426" Height="280"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" Focusable="True"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         Topmost="True" ShowInTaskbar="False"

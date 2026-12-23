@@ -79,9 +79,20 @@
                                                   AutomationProperties.Name="隐藏小屏任务栏" />
                                         <StackPanel Margin="0,0,12,0">
                                             <Label Content="隐藏小屏任务栏" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ChkHideHudTaskbar}" />
-                                            <TextBlock Text="隐藏 Lenovo MagicBay HUD 的任务栏，退出程序时恢复。" Style="{StaticResource SupportingText}" Margin="0,3,0,0" />
+                                            <TextBlock Text="隐藏 Lenovo MagicBay HUD 的任务栏。" Style="{StaticResource SupportingText}" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </DockPanel>
+                                    <Border Style="{StaticResource SubSettingRow}"
+                                            IsEnabled="{Binding IsChecked, ElementName=ChkHideHudTaskbar}">
+                                        <DockPanel>
+                                            <CheckBox x:Name="ChkRestoreHudTaskbarOnExit" DockPanel.Dock="Right" Style="{StaticResource SettingsSwitch}"
+                                                      AutomationProperties.Name="退出程序时恢复小屏任务栏" />
+                                            <StackPanel Margin="0,0,12,0">
+                                                <Label Content="退出程序时恢复" Style="{StaticResource FieldLabel}" Target="{Binding ElementName=ChkRestoreHudTaskbarOnExit}" />
+                                                <TextBlock Text="关闭后，退出程序时将保持隐藏小屏任务栏。" Style="{StaticResource SupportingText}" Margin="0,3,0,0" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
                                     <Border Style="{StaticResource RowDivider}" />
                                     <DockPanel>
                                         <CheckBox x:Name="ChkBlockHudCursor" DockPanel.Dock="Right" Style="{StaticResource SettingsSwitch}"

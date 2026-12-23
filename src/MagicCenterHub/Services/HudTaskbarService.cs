@@ -13,6 +13,7 @@ internal sealed class HudTaskbarService : IDisposable
     private const int ShowWindowWithoutActivation = 8;
 
     private (nint Handle, uint ProcessId) _hiddenTaskbar;
+    private bool _restoreOnExit = true;
 
     public bool HasHiddenTaskbar(WinForms.Screen screen)
     {
@@ -23,11 +24,22 @@ internal sealed class HudTaskbarService : IDisposable
 
     public void Dispose()
     {
-        Restore();
+        if (_restoreOnExit)
+        {
+            Restore();
+            return;
+        }
+
+        if (IsSameSecondaryTaskbar(_hiddenTaskbar) && IsWindowVisible(_hiddenTaskbar.Handle))
+            ShowWindowAsync(_hiddenTaskbar.Handle, HideWindow);
+
+        _hiddenTaskbar = default;
     }
 
-    public void Refresh(WinForms.Screen? hudScreen)
+    public void Refresh(WinForms.Screen? hudScreen, bool restoreOnExit = true)
     {
+        _restoreOnExit = restoreOnExit;
+
         nint handle = 0;
         if (hudScreen is { Primary: false })
         {
@@ -42,7 +54,10 @@ internal sealed class HudTaskbarService : IDisposable
         if (_hiddenTaskbar != taskbar)
             Restore();
 
-        if (taskbar.ProcessId != 0 && IsWindowVisible(handle) && ShowWindowAsync(handle, HideWindow))
+        if (taskbar.ProcessId == 0)
+            return;
+
+        if (!IsWindowVisible(handle) || ShowWindowAsync(handle, HideWindow))
             _hiddenTaskbar = taskbar;
     }
 

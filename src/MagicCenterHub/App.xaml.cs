@@ -98,7 +98,7 @@ public partial class App : Application
             return;
 
         Settings settings = _mainWindow.Settings;
-        _hudTaskbar.Refresh(settings.HideHudTaskbar ? screen : null);
+        _hudTaskbar.Refresh(settings.HideHudTaskbar ? screen : null, settings.RestoreHudTaskbarOnExit);
         _hudCursor.Refresh(settings.BlockHudCursor ? screen : null);
         _mainWindow.UpdateHudState(screen, layoutChanged);
     }
@@ -395,8 +395,8 @@ public partial class App : Application
     {
         _hudMonitor?.Dispose();
         _hudCursor.Dispose();
-        _hudTaskbar.Dispose();
         _trayIcon?.Dispose();
+        _hudTaskbar.Dispose();
         if (_ownsMutex)
             _mutex?.ReleaseMutex();
 

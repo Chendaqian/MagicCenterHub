@@ -21,9 +21,14 @@ public class Settings
     public bool WindowTopMost { get; set; } = true;
 
     /// <summary>
-    /// 在程序运行期间隐藏 Lenovo MagicBay HUD 的任务栏。
+    /// 在程序运行期间隐藏 Lenovo MagicBay HUD 的任务栏
     /// </summary>
     public bool HideHudTaskbar { get; set; }
+
+    /// <summary>
+    /// 退出程序时是否恢复已隐藏的 HUD 任务栏
+    /// </summary>
+    public bool RestoreHudTaskbarOnExit { get; set; } = true;
 
     /// <summary>
     /// 在程序运行期间阻止鼠标进入 HUD 副屏。
