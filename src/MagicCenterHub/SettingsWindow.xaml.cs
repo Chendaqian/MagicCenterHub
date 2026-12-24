@@ -1,6 +1,5 @@
 using MagicCenterHub.Models;
 using MagicCenterHub.Services;
-using MagicCenterHub.Utils;
 using Microsoft.Win32;
 using System.Diagnostics;
 using System.IO;
@@ -18,7 +17,7 @@ using System.Windows.Navigation;
 namespace MagicCenterHub;
 
 /// <summary>
-/// 设置窗口：开机自启、窗口位置、阈值配置
+/// 设置窗口：开机自启、外观与布局、窗口位置、硬件监控与 LED 配置
 /// </summary>
 public partial class SettingsWindow : Window
 {
@@ -27,12 +26,19 @@ public partial class SettingsWindow : Window
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/ChenDaqian/MagicCenterHub/releases/latest";
     private const string LatestReleaseUrl = "https://github.com/ChenDaqian/MagicCenterHub/releases/latest";
     private static readonly HttpClient UpdateHttpClient = CreateUpdateHttpClient();
+
     private readonly Settings _settings;
     private readonly Action<Settings>? _onSaved;
     private readonly Action? _onPresetsChanged;
     private readonly Action<LedMode>? _onLedModeTest;
+    private readonly List<ThemeOptionItemModel> _themeOptions;
+    private List<PanelOrderItemModel> _panelOrderItems = new(4);
+    private string _savedThemeId;
+    private bool _suppressThemePreview;
     private Point _dragStartPoint;
     private bool _isDragging;
+    private Point _panelDragStartPoint;
+    private bool _isPanelDragging;
 
     /// <summary>
     /// 初始化设置窗口
@@ -49,10 +55,37 @@ public partial class SettingsWindow : Window
         _onSaved = onSaved;
         _onPresetsChanged = onPresetsChanged;
         _onLedModeTest = onLedModeTest;
-        Icon = IconHelper.CreateIcon("⚙", 0x7D, 0xD4, 0xD4);
+        _savedThemeId = ThemeService.NormalizeThemeId(settings.Theme);
+        _themeOptions = BuildThemeOptionItems();
+        ThemeList.ItemsSource = _themeOptions;
+
+        Closed += Window_Closed;
+
         TxtAppVersion.Text = GetCurrentVersionText();
         LoadValues();
         LoadPresets();
+    }
+
+    private void Window_Closed(object? sender, EventArgs e)
+    {
+        // 若用户预览了其他主题但未保存直接关闭，则恢复已保存主题
+        if (!string.Equals(GetSelectedThemeId(), _savedThemeId, StringComparison.OrdinalIgnoreCase))
+            ThemeService.Apply(_savedThemeId);
+    }
+
+    private static List<ThemeOptionItemModel> BuildThemeOptionItems()
+    {
+        IReadOnlyList<ThemeOption> options = ThemeService.Options;
+        List<ThemeOptionItemModel> items = new(options.Count);
+        foreach (ThemeOption option in options)
+        {
+            ThemePalette swatchPalette = option.IsFollowSystem
+                ? ThemeService.ResolvePalette(ThemeService.SystemThemeId)
+                : option.Palette;
+            items.Add(new ThemeOptionItemModel(option.Id, option.DisplayName, swatchPalette));
+        }
+
+        return items;
     }
 
     private static HttpClient CreateUpdateHttpClient()
@@ -62,6 +95,7 @@ public partial class SettingsWindow : Window
             Timeout = TimeSpan.FromSeconds(10)
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("MagicCenterHub");
+
         return client;
     }
 
@@ -90,12 +124,29 @@ public partial class SettingsWindow : Window
             ChkAutoStart.IsChecked = false;
         }
 
-        // 窗口置顶
+        // 窗口置顶与小屏选项
         ChkTopMost.IsChecked = _settings.WindowTopMost;
         ChkHideHudTaskbar.IsChecked = _settings.HideHudTaskbar;
         ChkRestoreHudTaskbarOnExit.IsChecked = _settings.RestoreHudTaskbarOnExit;
         ChkBlockHudCursor.IsChecked = _settings.BlockHudCursor;
         ChkHudStandby.IsChecked = _settings.AutoStandbyOnHudDisconnect;
+
+        // 外观主题
+        _suppressThemePreview = true;
+        try
+        {
+            string normalizedTheme = ThemeService.NormalizeThemeId(_settings.Theme);
+            ThemeList.SelectedItem = _themeOptions.FirstOrDefault(
+                option => string.Equals(option.Id, normalizedTheme, StringComparison.OrdinalIgnoreCase))
+                ?? _themeOptions[0];
+        }
+        finally
+        {
+            _suppressThemePreview = false;
+        }
+
+        // 面板布局顺序
+        LoadPanelOrder(_settings.PanelOrder);
 
         // 窗口位置
         if (_settings.AutoStandbyOnHudDisconnect && Application.Current.MainWindow is MainWindow { IsInStandby: false } main)
@@ -117,9 +168,143 @@ public partial class SettingsWindow : Window
         TxtTempYellow.Text = _settings.ColorThresholds.TempYellow.ToString("F0");
 
         // LED 灯效
+        ChkHideLed.IsChecked = _settings.HideLed;
+        UpdateLedCardsState();
         int defaultLedMode = Math.Clamp(_settings.DefaultLedMode, 0, 19);
         CmbDefaultLedMode.SelectedIndex = defaultLedMode;
         TxtLedIdleRestore.Text = _settings.LedIdleRestoreSeconds.ToString();
+    }
+
+    private void LoadPanelOrder(IEnumerable<string>? order)
+    {
+        List<string> normalized = MainWindow.NormalizePanelOrder(order);
+        _panelOrderItems = new List<PanelOrderItemModel>(normalized.Count);
+        for (int index = 0; index < normalized.Count; index++)
+        {
+            string id = normalized[index];
+            (string title, string description) = GetPanelDisplayInfo(id);
+            _panelOrderItems.Add(new PanelOrderItemModel(id, title, description, $"第 {index + 1} 列"));
+        }
+
+        PanelOrderList.ItemsSource = null;
+        PanelOrderList.ItemsSource = _panelOrderItems;
+    }
+
+    private static (string Title, string Description) GetPanelDisplayInfo(string panelId)
+    {
+        return panelId switch
+        {
+            "Cpu" => ("CPU", "处理器频率、使用率与温度"),
+            "Gpu" => ("GPU", "显卡频率、使用率与温度"),
+            "RamPower" => ("RAM / POW", "内存占用与电池功耗"),
+            _ => ("Disk / Network", "磁盘读写与网络上传下载")
+        };
+    }
+
+    private void RefreshPanelOrderLabels()
+    {
+        for (int index = 0; index < _panelOrderItems.Count; index++)
+            _panelOrderItems[index].SlotLabel = $"第 {index + 1} 列";
+
+        PanelOrderList.ItemsSource = null;
+        PanelOrderList.ItemsSource = _panelOrderItems;
+    }
+
+    private string GetSelectedThemeId()
+    {
+        return ThemeList.SelectedItem is ThemeOptionItemModel selected
+            ? selected.Id
+            : ThemeService.SystemThemeId;
+    }
+
+    private void ThemeList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressThemePreview || ThemeList.SelectedItem is not ThemeOptionItemModel selected)
+            return;
+
+        ThemeService.Apply(selected.Id);
+        ShowStatus($"已预览主题: {selected.DisplayName}（点击保存或应用生效）");
+    }
+
+    private void ResetPanelOrder_Click(object sender, RoutedEventArgs e)
+    {
+        LoadPanelOrder(null);
+        ShowStatus("已恢复默认区块顺序（点击保存或应用生效）");
+    }
+
+    private void PanelOrderList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _panelDragStartPoint = e.GetPosition(null);
+        _isPanelDragging = false;
+    }
+
+    private void PanelOrderList_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _isPanelDragging)
+            return;
+
+        Point pos = e.GetPosition(null);
+        Vector diff = _panelDragStartPoint - pos;
+        if (Math.Abs(diff.X) <= SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(diff.Y) <= SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        ListBoxItem? item = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+        if (item == null)
+            return;
+
+        _isPanelDragging = true;
+        DragDrop.DoDragDrop(item, item.DataContext, DragDropEffects.Move);
+        _isPanelDragging = false;
+    }
+
+    private void PanelOrderList_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(typeof(PanelOrderItemModel))
+            ? DragDropEffects.Move
+            : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void PanelOrderList_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(PanelOrderItemModel)) is not PanelOrderItemModel droppedData)
+            return;
+
+        ListBoxItem? targetItem = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
+        if (targetItem?.DataContext is not PanelOrderItemModel targetData || targetData == droppedData)
+            return;
+
+        int oldIndex = _panelOrderItems.IndexOf(droppedData);
+        int newIndex = _panelOrderItems.IndexOf(targetData);
+        if (oldIndex < 0 || newIndex < 0 || oldIndex == newIndex)
+            return;
+
+        _panelOrderItems.RemoveAt(oldIndex);
+        _panelOrderItems.Insert(newIndex, droppedData);
+        RefreshPanelOrderLabels();
+        PanelOrderList.SelectedItem = droppedData;
+        ShowStatus($"已调整区块顺序: {droppedData.Title}（点击保存或应用生效）");
+    }
+
+    private void ChkHideLed_Changed(object sender, RoutedEventArgs e)
+    {
+        UpdateLedCardsState();
+    }
+
+    private void UpdateLedCardsState()
+    {
+        bool enabled = ChkHideLed.IsChecked != true;
+        LedBehaviorCard.IsEnabled = enabled;
+        LedBehaviorCard.Opacity = enabled
+            ? 1.0
+            : 0.48;
+        LedPreviewCard.IsEnabled = enabled;
+        LedPreviewCard.Opacity = enabled
+            ? 1.0
+            : 0.48;
+        if (!enabled)
+            LedTestStatusText.Text = "已隐藏 LED 灯柱（命名管道已关闭）";
     }
 
     private void LoadPresets()
@@ -160,7 +345,7 @@ public partial class SettingsWindow : Window
         if (!CheckWindowPositionAvailable())
             return;
 
-        string name = TxtPresetName.Text?.Trim() ?? "";
+        string name = TxtPresetName.Text?.Trim() ?? string.Empty;
         if (string.IsNullOrEmpty(name))
         {
             ShowError("请输入预设名称");
@@ -189,7 +374,7 @@ public partial class SettingsWindow : Window
 
         SettingsService.Save(_settings);
         LoadPresets();
-        TxtPresetName.Text = "";
+        TxtPresetName.Text = string.Empty;
         _onPresetsChanged?.Invoke();
         ShowStatus($"已保存预设: {name}");
     }
@@ -238,7 +423,7 @@ public partial class SettingsWindow : Window
         if (Math.Abs(diff.X) > SystemParameters.MinimumHorizontalDragDistance ||
             Math.Abs(diff.Y) > SystemParameters.MinimumVerticalDragDistance)
         {
-            if (sender is ListBox listBox)
+            if (sender is ListBox)
             {
                 ListBoxItem? item = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
                 if (item == null)
@@ -262,10 +447,9 @@ public partial class SettingsWindow : Window
         if (e.Data.GetData(typeof(WindowPositionPreset)) is not WindowPositionPreset droppedData)
             return;
 
-        if (sender is not ListBox listBox)
+        if (sender is not ListBox)
             return;
 
-        // 获取放置目标位置
         ListBoxItem? targetItem = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
         if (targetItem == null)
             return;
@@ -280,11 +464,9 @@ public partial class SettingsWindow : Window
         if (oldIndex < 0 || newIndex < 0 || oldIndex == newIndex)
             return;
 
-        // 移动元素
         _settings.PositionPresets.RemoveAt(oldIndex);
         _settings.PositionPresets.Insert(newIndex, droppedData);
 
-        // 持久化
         SettingsService.Save(_settings);
         LoadPresets();
         PresetList.SelectedItem = droppedData;
@@ -348,6 +530,9 @@ public partial class SettingsWindow : Window
         _settings.RestoreHudTaskbarOnExit = defaults.RestoreHudTaskbarOnExit;
         _settings.BlockHudCursor = defaults.BlockHudCursor;
         _settings.AutoStandbyOnHudDisconnect = defaults.AutoStandbyOnHudDisconnect;
+        _settings.Theme = defaults.Theme;
+        _settings.HideLed = defaults.HideLed;
+        _settings.PanelOrder = defaults.PanelOrder;
         _settings.CpuMaxTempC = defaults.CpuMaxTempC;
         _settings.GpuMaxTempC = defaults.GpuMaxTempC;
         _settings.PollIntervalMs = defaults.PollIntervalMs;
@@ -378,7 +563,7 @@ public partial class SettingsWindow : Window
             using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RegRunKey, true);
             if (ChkAutoStart.IsChecked == true)
             {
-                string exePath = Process.GetCurrentProcess().MainModule?.FileName ?? "";
+                string exePath = Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
                 key?.SetValue(AppName, exePath);
             }
             else
@@ -388,12 +573,19 @@ public partial class SettingsWindow : Window
         }
         catch { }
 
-        // 窗口置顶
+        // 窗口置顶与小屏选项
         _settings.WindowTopMost = ChkTopMost.IsChecked == true;
         _settings.HideHudTaskbar = ChkHideHudTaskbar.IsChecked == true;
         _settings.RestoreHudTaskbarOnExit = ChkRestoreHudTaskbarOnExit.IsChecked == true;
         _settings.BlockHudCursor = ChkBlockHudCursor.IsChecked == true;
         _settings.AutoStandbyOnHudDisconnect = ChkHudStandby.IsChecked == true;
+
+        // 外观主题与面板顺序
+        _settings.Theme = GetSelectedThemeId();
+        _savedThemeId = _settings.Theme;
+        ThemeService.Apply(_settings.Theme);
+
+        _settings.PanelOrder = _panelOrderItems.Select(item => item.Id).ToList();
 
         // 窗口位置
         if (double.TryParse(TxtWinLeft.Text, out double winLeft))
@@ -422,6 +614,7 @@ public partial class SettingsWindow : Window
             _settings.ColorThresholds.TempYellow = ty;
 
         // LED 灯效
+        _settings.HideLed = ChkHideLed.IsChecked == true;
         if (CmbDefaultLedMode.SelectedItem is ComboBoxItem selectedMode && selectedMode.Tag is string tagStr && int.TryParse(tagStr, out int ledMode))
         {
             _settings.DefaultLedMode = ledMode;
@@ -435,23 +628,27 @@ public partial class SettingsWindow : Window
         _onSaved?.Invoke(_settings);
 
         ShowStatus("已保存");
+
         return true;
     }
 
     private void ShowStatus(string message)
     {
         StatusText.Text = message;
-        StatusText.Foreground = (Brush)FindResource("SettingsSuccess");
+        StatusText.SetResourceReference(TextBlock.ForegroundProperty, "SettingsSuccess");
     }
 
     private void ShowError(string message)
     {
         StatusText.Text = message;
-        StatusText.Foreground = (Brush)FindResource("SettingsError");
+        StatusText.SetResourceReference(TextBlock.ForegroundProperty, "SettingsError");
     }
 
     private void LedTestMode_Click(object sender, RoutedEventArgs e)
     {
+        if (ChkHideLed.IsChecked == true)
+            return;
+
         if (sender is not Button button || !int.TryParse(button.Tag?.ToString(), out int mode) || mode < 0 || mode > 19)
             return;
 
@@ -501,7 +698,7 @@ public partial class SettingsWindow : Window
             return;
 
         BtnCheckUpdate.IsEnabled = false;
-        UpdateStatusText.Foreground = (Brush)FindResource("SettingsNotice");
+        UpdateStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SettingsNotice");
         UpdateStatusText.Text = "正在检查更新...";
         _ = CheckForUpdatesAsync();
     }
@@ -514,7 +711,7 @@ public partial class SettingsWindow : Window
 
             if (latestVersion > CurrentVersion)
             {
-                UpdateStatusText.Foreground = (Brush)FindResource("SettingsNotice");
+                UpdateStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SettingsNotice");
                 UpdateStatusText.Text = $"发现新版本：{FormatVersion(latestVersion)}";
                 MessageBox.Show(this,
                     $"当前版本：{FormatVersion(CurrentVersion)}\n最新版本：{FormatVersion(latestVersion)}\n\n即将打开 GitHub Release 页面。",
@@ -524,13 +721,13 @@ public partial class SettingsWindow : Window
             }
             else
             {
-                UpdateStatusText.Foreground = (Brush)FindResource("SettingsSuccess");
+                UpdateStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SettingsSuccess");
                 UpdateStatusText.Text = "当前已是最新版本，无需更新。";
             }
         }
         catch (Exception ex)
         {
-            UpdateStatusText.Foreground = (Brush)FindResource("SettingsError");
+            UpdateStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SettingsError");
             UpdateStatusText.Text = "无法完成更新检查。";
             MessageBox.Show(this, $"无法完成更新检查：{ex.Message}", "检查更新",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -607,8 +804,9 @@ public partial class SettingsWindow : Window
                 @"/ChenDaqian/MagicCenterHub/releases/tag/([^""/?<]+)",
                 RegexOptions.IgnoreCase);
             tagName = tagMatch.Success ? tagMatch.Groups[1].Value : null;
-            releaseUrl = tagName == null ? releaseUrl :
-                $"https://github.com/ChenDaqian/MagicCenterHub/releases/tag/{tagName}";
+            releaseUrl = tagName == null
+                ? releaseUrl
+                : $"https://github.com/ChenDaqian/MagicCenterHub/releases/tag/{tagName}";
         }
 
         if (!TryParseReleaseVersion(tagName, out latestVersion))
@@ -632,6 +830,65 @@ public partial class SettingsWindow : Window
             return false;
 
         version = parsedVersion;
+
         return true;
+    }
+
+    /// <summary>
+    /// 主题选项列表视图模型
+    /// </summary>
+    private sealed class ThemeOptionItemModel
+    {
+        public ThemeOptionItemModel(string id, string displayName, ThemePalette palette)
+        {
+            Id = id;
+            DisplayName = displayName;
+            WindowSwatch = CreateBrush(palette.WindowSurface);
+            PanelSwatch = CreateBrush(palette.PanelSurface);
+            AccentSwatch = CreateBrush(palette.Accent);
+            HealthySwatch = CreateBrush(palette.Healthy);
+        }
+
+        public string Id { get; }
+
+        public string DisplayName { get; }
+
+        public Brush WindowSwatch { get; }
+
+        public Brush PanelSwatch { get; }
+
+        public Brush AccentSwatch { get; }
+
+        public Brush HealthySwatch { get; }
+
+        private static SolidColorBrush CreateBrush(Color color)
+        {
+            SolidColorBrush brush = new(color);
+            brush.Freeze();
+
+            return brush;
+        }
+    }
+
+    /// <summary>
+    /// 主窗口区块排序项视图模型
+    /// </summary>
+    private sealed class PanelOrderItemModel
+    {
+        public PanelOrderItemModel(string id, string title, string description, string slotLabel)
+        {
+            Id = id;
+            Title = title;
+            Description = description;
+            SlotLabel = slotLabel;
+        }
+
+        public string Id { get; }
+
+        public string Title { get; }
+
+        public string Description { get; }
+
+        public string SlotLabel { get; set; }
     }
 }

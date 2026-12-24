@@ -8,12 +8,12 @@ public class Settings
     /// <summary>
     /// 窗口 X 坐标（-1 表示自动定位）
     /// </summary>
-    public double WindowLeft { get; set; } = -1499;
+    public double WindowLeft { get; set; } = -1;
 
     /// <summary>
     /// 窗口 Y 坐标（-1 表示自动定位）
     /// </summary>
-    public double WindowTop { get; set; } = -769;
+    public double WindowTop { get; set; } = -1;
 
     /// <summary>
     /// 窗口是否置顶
@@ -23,22 +23,43 @@ public class Settings
     /// <summary>
     /// 在程序运行期间隐藏 Lenovo MagicBay HUD 的任务栏
     /// </summary>
-    public bool HideHudTaskbar { get; set; }
+    public bool HideHudTaskbar { get; set; } = true;
 
     /// <summary>
     /// 退出程序时是否恢复已隐藏的 HUD 任务栏
     /// </summary>
-    public bool RestoreHudTaskbarOnExit { get; set; } = true;
+    public bool RestoreHudTaskbarOnExit { get; set; }
 
     /// <summary>
-    /// 在程序运行期间阻止鼠标进入 HUD 副屏。
+    /// 在程序运行期间阻止鼠标进入 HUD 副屏
     /// </summary>
-    public bool BlockHudCursor { get; set; }
+    public bool BlockHudCursor { get; set; } = true;
 
     /// <summary>
-    /// 小屏断开时进入托盘待机，重新连接后恢复。
+    /// 小屏断开时进入托盘待机，重新连接后恢复
     /// </summary>
-    public bool AutoStandbyOnHudDisconnect { get; set; }
+    public bool AutoStandbyOnHudDisconnect { get; set; } = true;
+
+    /// <summary>
+    /// 外观主题标识（System、Light 或各内置配色主题）
+    /// </summary>
+    public string Theme { get; set; } = "System";
+
+    /// <summary>
+    /// 是否隐藏主窗口左侧 LED 灯柱并关闭命名管道监听
+    /// </summary>
+    public bool HideLed { get; set; }
+
+    /// <summary>
+    /// 主窗口硬件监控区块排列顺序
+    /// </summary>
+    public List<string> PanelOrder { get; set; } = new()
+    {
+        "Cpu",
+        "Gpu",
+        "RamPower",
+        "DiskNetwork"
+    };
 
     /// <summary>
     /// CPU 温度上限（进度条满值，摄氏度）

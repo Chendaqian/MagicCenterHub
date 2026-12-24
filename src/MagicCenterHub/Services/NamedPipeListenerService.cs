@@ -41,7 +41,26 @@ public class NamedPipeListenerService : IDisposable
 
         _isRunning = true;
         _cts = new CancellationTokenSource();
-        Task.Run(() => ListenLoop(_cts.Token));
+        CancellationToken token = _cts.Token;
+        _ = Task.Run(() => ListenLoop(token));
+    }
+
+    /// <summary>
+    /// 停止管道监听
+    /// </summary>
+    public void Stop()
+    {
+        if (!_isRunning)
+            return;
+
+        _isRunning = false;
+        CancellationTokenSource? cts = _cts;
+        _cts = null;
+        if (cts != null)
+        {
+            cts.Cancel();
+            cts.Dispose();
+        }
     }
 
     private async Task ListenLoop(CancellationToken ct)
@@ -82,7 +101,14 @@ public class NamedPipeListenerService : IDisposable
             }
             catch // 管道异常，短暂等待后重试
             {
-                await Task.Delay(1000, ct);
+                try
+                {
+                    await Task.Delay(1000, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
             }
         }
     }
@@ -115,9 +141,7 @@ public class NamedPipeListenerService : IDisposable
     /// </summary>
     public void Dispose()
     {
-        _cts?.Cancel();
-        _cts?.Dispose();
-        _isRunning = false;
+        Stop();
         GC.SuppressFinalize(this);
     }
 }

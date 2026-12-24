@@ -8,14 +8,14 @@ using System.Windows.Media.Imaging;
 namespace MagicCenterHub.Utils;
 
 /// <summary>
-/// 从 Unicode 字符生成窗口图标
+/// 生成窗口图标的工具类
 /// </summary>
 internal static class IconHelper
 {
     /// <summary>
     /// 从 Unicode 字符生成窗口图标
     /// </summary>
-    /// <param name="text">要渲染的 Unicode 字符（如 emoji）</param>
+    /// <param name="text">要渲染的 Unicode 字符</param>
     /// <param name="r">颜色 R 分量</param>
     /// <param name="g">颜色 G 分量</param>
     /// <param name="b">颜色 B 分量</param>
@@ -29,7 +29,7 @@ internal static class IconHelper
         g2.Clear(System.Drawing.Color.Transparent);
 
         using SolidBrush brush = new SolidBrush(System.Drawing.Color.FromArgb(r, g, b));
-        using Font font = new Font("Segoe UI Emoji", size * 0.55f, FontStyle.Regular, GraphicsUnit.Pixel);
+        using Font font = new Font("Segoe UI Emoji", size * 0.55f, System.Drawing.FontStyle.Regular, GraphicsUnit.Pixel);
         StringFormat sf = new StringFormat
         {
             Alignment = StringAlignment.Center,

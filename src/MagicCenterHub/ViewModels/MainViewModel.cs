@@ -12,12 +12,14 @@ namespace MagicCenterHub.ViewModels;
 /// </summary>
 public class MainViewModel : INotifyPropertyChanged, IDisposable
 {
-    private static readonly Brush HealthyBrush = CreateFrozenBrush(Color.FromRgb(0x6F, 0xCF, 0x6F));
-    private static readonly Brush WarningBrush = CreateFrozenBrush(Color.FromRgb(0xF0, 0xA8, 0x40));
-    private static readonly Brush CriticalBrush = CreateFrozenBrush(Color.FromRgb(0xE0, 0x40, 0x50));
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, PropertyChangedEventArgs> PropertyChangedArgs = new();
 
     private readonly Settings _settings;
+    private Brush _healthyBrush;
+    private Brush _warningBrush;
+    private Brush _criticalBrush;
+    private Brush _mutedBrush;
+    private bool _hasHardwareData;
     private HardwareData _hwData = new();
     private LedMode _currentLedMode = LedMode.BothOff;
     private ILedEffect _ledEffect;
@@ -39,10 +41,10 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _cpuTempText = "N/A";
     private double _cpuUsagePercent;
     private double _cpuTempPercent;
-    private Brush _cpuUsageColor = HealthyBrush;
-    private Brush _cpuTempColor = HealthyBrush;
-    private Brush _cpuUsageBarColor = HealthyBrush;
-    private Brush _cpuTempBarColor = HealthyBrush;
+    private Brush _cpuUsageColor = Brushes.Transparent;
+    private Brush _cpuTempColor = Brushes.Transparent;
+    private Brush _cpuUsageBarColor = Brushes.Transparent;
+    private Brush _cpuTempBarColor = Brushes.Transparent;
 
     // GPU
     private string _gpuUsageText = "N/A";
@@ -51,10 +53,10 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _gpuTempText = "N/A";
     private double _gpuUsagePercent;
     private double _gpuTempPercent;
-    private Brush _gpuUsageColor = HealthyBrush;
-    private Brush _gpuTempColor = HealthyBrush;
-    private Brush _gpuUsageBarColor = HealthyBrush;
-    private Brush _gpuTempBarColor = HealthyBrush;
+    private Brush _gpuUsageColor = Brushes.Transparent;
+    private Brush _gpuTempColor = Brushes.Transparent;
+    private Brush _gpuUsageBarColor = Brushes.Transparent;
+    private Brush _gpuTempBarColor = Brushes.Transparent;
 
     // 主机
     private string _memoryText = "N/A";
@@ -62,10 +64,10 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _batteryText = "N/A";
     private double _memoryPercent;
     private double _batteryPercent;
-    private Brush _memoryColor = HealthyBrush;
-    private Brush _batteryColor = HealthyBrush;
-    private Brush _memoryBarColor = HealthyBrush;
-    private Brush _batteryBarColor = HealthyBrush;
+    private Brush _memoryColor = Brushes.Transparent;
+    private Brush _batteryColor = Brushes.Transparent;
+    private Brush _memoryBarColor = Brushes.Transparent;
+    private Brush _batteryBarColor = Brushes.Transparent;
 
     // 磁盘
     private string _diskReadText = "N/A";
@@ -80,7 +82,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     // 采集状态
     private string _monitorStatusText = "采集中";
 
-    private Brush _monitorStatusColor = WarningBrush;
+    private Brush _monitorStatusColor = Brushes.Transparent;
 
     /// <summary>
     /// 属性变化事件
@@ -93,6 +95,15 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public MainViewModel(Settings settings)
     {
         _settings = settings;
+
+        ThemePalette palette = ThemeService.CurrentPalette;
+        _healthyBrush = CreateFrozenBrush(palette.Healthy);
+        _warningBrush = CreateFrozenBrush(palette.Warning);
+        _criticalBrush = CreateFrozenBrush(palette.Critical);
+        _mutedBrush = CreateFrozenBrush(palette.TextMuted);
+        ResetDefaultBrushes();
+
+        ThemeService.ThemeChanged += OnThemeChanged;
 
         // 应用默认灯效
         LedMode defaultMode = (LedMode)settings.DefaultLedMode;
@@ -107,15 +118,46 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         _ledIdleTimer.Tick += OnLedIdleTimeout;
     }
 
+    private void OnThemeChanged(ThemePalette palette)
+    {
+        _healthyBrush = CreateFrozenBrush(palette.Healthy);
+        _warningBrush = CreateFrozenBrush(palette.Warning);
+        _criticalBrush = CreateFrozenBrush(palette.Critical);
+        _mutedBrush = CreateFrozenBrush(palette.TextMuted);
+
+        if (_hasHardwareData)
+            UpdateHardwareData(_hwData);
+        else
+            ResetDefaultBrushes();
+    }
+
+    private void ResetDefaultBrushes()
+    {
+        CpuUsageColor = _healthyBrush;
+        CpuTempColor = _healthyBrush;
+        CpuUsageBarColor = _healthyBrush;
+        CpuTempBarColor = _healthyBrush;
+        GpuUsageColor = _healthyBrush;
+        GpuTempColor = _healthyBrush;
+        GpuUsageBarColor = _healthyBrush;
+        GpuTempBarColor = _healthyBrush;
+        MemoryColor = _healthyBrush;
+        BatteryColor = _healthyBrush;
+        MemoryBarColor = _healthyBrush;
+        BatteryBarColor = _healthyBrush;
+        MonitorStatusColor = _warningBrush;
+    }
+
     /// <summary>
     /// 更新硬件数据并刷新所有绑定属性
     /// </summary>
     public void UpdateHardwareData(HardwareData data)
     {
         _hwData = data;
+        _hasHardwareData = true;
         bool ready = data.CpuTempValid && data.GpuTempValid && data.GpuFreqValid;
         MonitorStatusText = ready ? "LHM" : "部分缺失";
-        MonitorStatusColor = ready ? HealthyBrush : WarningBrush;
+        MonitorStatusColor = ready ? _healthyBrush : _warningBrush;
 
         if (data.CpuUsageValid) // CPU
         {
@@ -128,7 +170,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             CpuUsageText = "N/A";
             CpuUsagePercent = 0;
-            CpuUsageColor = Brushes.Gray;
+            CpuUsageColor = _mutedBrush;
             CpuUsageBarColor = Brushes.Transparent;
         }
 
@@ -148,7 +190,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             CpuTempText = "N/A";
             CpuTempPercent = 0;
-            CpuTempColor = Brushes.Gray;
+            CpuTempColor = _mutedBrush;
             CpuTempBarColor = Brushes.Transparent;
         }
 
@@ -163,7 +205,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             GpuUsageText = "N/A";
             GpuUsagePercent = 0;
-            GpuUsageColor = Brushes.Gray;
+            GpuUsageColor = _mutedBrush;
             GpuUsageBarColor = Brushes.Transparent;
         }
 
@@ -183,7 +225,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             GpuTempText = "N/A";
             GpuTempPercent = 0;
-            GpuTempColor = Brushes.Gray;
+            GpuTempColor = _mutedBrush;
             GpuTempBarColor = Brushes.Transparent;
         }
 
@@ -207,7 +249,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             MemoryText = "N/A";
             MemoryPercent = 0;
-            MemoryColor = Brushes.Gray;
+            MemoryColor = _mutedBrush;
             MemoryBarColor = Brushes.Transparent;
         }
 
@@ -215,14 +257,16 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             BatteryText = $"{data.BatteryWatt:F2} W";
             BatteryPercent = Math.Min(data.BatteryWatt / 100 * 100, 100);
+            BatteryColor = GetBrushForValue(data.BatteryWatt, 30, 60);
+            BatteryBarColor = BatteryColor;
         }
         else
         {
             BatteryText = "N/A";
             BatteryPercent = 0;
+            BatteryColor = _mutedBrush;
+            BatteryBarColor = Brushes.Transparent;
         }
-        BatteryColor = GetBrushForValue(data.BatteryWatt, 30, 60);
-        BatteryBarColor = BatteryColor;
 
         // 磁盘
         DiskReadText = data.DiskValid ? FormatBytesPerSec(data.DiskReadBps) : "N/A";
@@ -334,13 +378,14 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         return $"{bps / (1024 * 1024):F1} MB/s";
     }
 
-    private static Brush GetBrushForValue(double value, double greenThreshold, double yellowThreshold)
+    private Brush GetBrushForValue(double value, double greenThreshold, double yellowThreshold)
     {
         if (value < greenThreshold)
-            return HealthyBrush;
+            return _healthyBrush;
         if (value < yellowThreshold)
-            return WarningBrush;
-        return CriticalBrush;
+            return _warningBrush;
+
+        return _criticalBrush;
     }
 
     private static SolidColorBrush CreateFrozenBrush(Color color)
@@ -680,6 +725,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     public void Dispose()
     {
+        ThemeService.ThemeChanged -= OnThemeChanged;
         _ledIdleTimer?.Stop();
         _ledIdleTimer = null;
     }

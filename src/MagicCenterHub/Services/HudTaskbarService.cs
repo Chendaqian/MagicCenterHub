@@ -13,7 +13,7 @@ internal sealed class HudTaskbarService : IDisposable
     private const int ShowWindowWithoutActivation = 8;
 
     private (nint Handle, uint ProcessId) _hiddenTaskbar;
-    private bool _restoreOnExit = true;
+    private bool _restoreOnExit;
 
     public bool HasHiddenTaskbar(WinForms.Screen screen)
     {
@@ -36,7 +36,7 @@ internal sealed class HudTaskbarService : IDisposable
         _hiddenTaskbar = default;
     }
 
-    public void Refresh(WinForms.Screen? hudScreen, bool restoreOnExit = true)
+    public void Refresh(WinForms.Screen? hudScreen, bool restoreOnExit = false)
     {
         _restoreOnExit = restoreOnExit;
 
