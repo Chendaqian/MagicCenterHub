@@ -7,6 +7,8 @@ namespace MagicCenterHub.Effects;
 /// </summary>
 public class BothOffEffect : ILedEffect
 {
+    public int? NextUpdateMs(long elapsedMs) => null;
+
     /// <summary>
     /// 重置灯效状态
     /// </summary>
@@ -23,118 +25,42 @@ public class BothOffEffect : ILedEffect
 }
 
 /// <summary>
-/// 模式 1: 红绿黄三灯同频闪烁，500ms 亮 / 500ms 灭
+/// 模式 1 三灯同闪
 /// </summary>
-public class BothFlashEffect : ILedEffect
+public class BothFlashEffect : PatternEffectBase
 {
-    /// <summary>
-    /// 重置灯效状态
-    /// </summary>
-
-    public void Reset()
-    { }
-
-    /// <summary>
-    /// 计算当前帧颜色输出
-    /// </summary>
-    /// <param name="elapsedMs">从灯效启动至今的毫秒数</param>
-
-    public LedColor Update(long elapsedMs)
+    public BothFlashEffect() : base([500, 500], green: true, red: true, yellow: true)
     {
-        bool on = (elapsedMs / 500) % 2 == 0;
-        return new LedColor
-        {
-            Green = on ? Color.FromRgb(0, 192, 0) : Colors.Black,
-            Red = on ? Color.FromRgb(255, 68, 68) : Colors.Black,
-            Yellow = on ? Color.FromRgb(240, 160, 48) : Colors.Black
-        };
     }
 }
 
 /// <summary>
-/// 模式 2: 绿灯闪烁，500ms 间隔
+/// 模式 2 绿灯闪烁
 /// </summary>
-public class GreenFlashEffect : ILedEffect
+public class GreenFlashEffect : PatternEffectBase
 {
-    /// <summary>
-    /// 重置灯效状态
-    /// </summary>
-
-    public void Reset()
-    { }
-
-    /// <summary>
-    /// 计算当前帧颜色输出
-    /// </summary>
-    /// <param name="elapsedMs">从灯效启动至今的毫秒数</param>
-
-    public LedColor Update(long elapsedMs)
+    public GreenFlashEffect() : base([500, 500], green: true, red: false, yellow: false)
     {
-        bool on = (elapsedMs / 500) % 2 == 0;
-        return new LedColor
-        {
-            Green = on ? Color.FromRgb(0, 192, 0) : Colors.Black,
-            Red = Colors.Black,
-            Yellow = Colors.Black
-        };
     }
 }
 
 /// <summary>
-/// 模式 3: 红灯闪烁，500ms 间隔
+/// 模式 3 红灯闪烁
 /// </summary>
-public class RedFlashEffect : ILedEffect
+public class RedFlashEffect : PatternEffectBase
 {
-    /// <summary>
-    /// 重置灯效状态
-    /// </summary>
-
-    public void Reset()
-    { }
-
-    /// <summary>
-    /// 计算当前帧颜色输出
-    /// </summary>
-    /// <param name="elapsedMs">从灯效启动至今的毫秒数</param>
-
-    public LedColor Update(long elapsedMs)
+    public RedFlashEffect() : base([500, 500], green: false, red: true, yellow: false)
     {
-        bool on = (elapsedMs / 500) % 2 == 0;
-        return new LedColor
-        {
-            Green = Colors.Black,
-            Red = on ? Color.FromRgb(255, 68, 68) : Colors.Black,
-            Yellow = Colors.Black
-        };
     }
 }
 
 /// <summary>
-/// 模式 4: 黄灯闪烁，500ms 间隔
+/// 模式 4 黄灯闪烁
 /// </summary>
-public class YellowFlashEffect : ILedEffect
+public class YellowFlashEffect : PatternEffectBase
 {
-    /// <summary>
-    /// 重置灯效状态
-    /// </summary>
-
-    public void Reset()
-    { }
-
-    /// <summary>
-    /// 计算当前帧颜色输出
-    /// </summary>
-    /// <param name="elapsedMs">从灯效启动至今的毫秒数</param>
-
-    public LedColor Update(long elapsedMs)
+    public YellowFlashEffect() : base([500, 500], green: false, red: false, yellow: true)
     {
-        bool on = (elapsedMs / 500) % 2 == 0;
-        return new LedColor
-        {
-            Green = Colors.Black,
-            Red = Colors.Black,
-            Yellow = on ? Color.FromRgb(240, 160, 48) : Colors.Black
-        };
     }
 }
 
@@ -143,6 +69,8 @@ public class YellowFlashEffect : ILedEffect
 /// </summary>
 public class GreenOnEffect : ILedEffect
 {
+    public int? NextUpdateMs(long elapsedMs) => null;
+
     /// <summary>
     /// 重置灯效状态
     /// </summary>
@@ -168,6 +96,8 @@ public class GreenOnEffect : ILedEffect
 /// </summary>
 public class RedOnEffect : ILedEffect
 {
+    public int? NextUpdateMs(long elapsedMs) => null;
+
     /// <summary>
     /// 重置灯效状态
     /// </summary>
@@ -193,6 +123,8 @@ public class RedOnEffect : ILedEffect
 /// </summary>
 public class YellowOnEffect : ILedEffect
 {
+    public int? NextUpdateMs(long elapsedMs) => null;
+
     /// <summary>
     /// 重置灯效状态
     /// </summary>
@@ -218,6 +150,8 @@ public class YellowOnEffect : ILedEffect
 /// </summary>
 public class BothOnEffect : ILedEffect
 {
+    public int? NextUpdateMs(long elapsedMs) => null;
+
     /// <summary>
     /// 重置灯效状态
     /// </summary>
@@ -243,6 +177,8 @@ public class BothOnEffect : ILedEffect
 /// </summary>
 public class PoliceAltEffect : ILedEffect
 {
+    public int? NextUpdateMs(long elapsedMs) => 150 - (int)(elapsedMs % 150);
+
     /// <summary>
     /// 重置灯效状态
     /// </summary>
@@ -267,88 +203,65 @@ public class PoliceAltEffect : ILedEffect
 }
 
 /// <summary>
-/// 模式 10: 心跳双闪，80ms亮→100ms灭→80ms亮→600ms灭
+/// 按亮、灭交替的时长序列播放灯效
 /// </summary>
-public class HeartbeatEffect : ILedEffect
+public abstract class PatternEffectBase : ILedEffect
 {
-    private static readonly int[] Pattern = [80, 100, 80, 600];
+    private readonly int[] _durations;
+    private readonly int _cycleMs;
+    private readonly LedColor _on;
 
-    /// <summary>
-    /// 重置灯效状态
-    /// </summary>
+    protected PatternEffectBase(int[] durations, bool green, bool red, bool yellow)
+    {
+        _durations = durations;
+        _cycleMs = durations.Sum();
+        _on = new LedColor
+        {
+            Green = green ? Color.FromRgb(0, 192, 0) : Colors.Black,
+            Red = red ? Color.FromRgb(255, 68, 68) : Colors.Black,
+            Yellow = yellow ? Color.FromRgb(240, 160, 48) : Colors.Black
+        };
+    }
+
     public void Reset()
     { }
 
-    /// <summary>
-    /// 计算当前帧颜色输出
-    /// </summary>
-    /// <param name="elapsedMs">从灯效启动至今的毫秒数</param>
-    public LedColor Update(long elapsedMs)
+    public LedColor Update(long elapsedMs) => Locate(elapsedMs).On ? _on : new LedColor();
+
+    public int? NextUpdateMs(long elapsedMs) => Locate(elapsedMs).Remaining;
+
+    private (bool On, int Remaining) Locate(long elapsedMs)
     {
-        long cycleMs = 0;
-        foreach (int p in Pattern) cycleMs += p;
-        long pos = elapsedMs % cycleMs;
-        int step = 0;
-        long accumulated = 0;
-        for (int i = 0; i < Pattern.Length; i++)
-        {
-            accumulated += Pattern[i];
-            if (pos < accumulated) { step = i; break; }
-        }
-        bool on = step % 2 == 0;
-        return new LedColor
-        {
-            Green = on ? Color.FromRgb(0, 192, 0) : Colors.Black,
-            Red = on ? Color.FromRgb(255, 68, 68) : Colors.Black,
-            Yellow = on ? Color.FromRgb(240, 160, 48) : Colors.Black
-        };
+        int position = (int)(elapsedMs % _cycleMs);
+        int index = 0;
+        while (position >= _durations[index])
+            position -= _durations[index++];
+
+        return (index % 2 == 0, _durations[index] - position);
     }
 }
 
 /// <summary>
-/// 模式 11: SOS 摩尔斯码
+/// 模式 10 心跳双闪
 /// </summary>
-public class SosEffect : ILedEffect
+public class HeartbeatEffect : PatternEffectBase
 {
-    private static readonly int[] Pattern = [
-        200, 200, 200, 200, 200, 200,
-        400,
-        600, 200, 600, 200, 600, 200,
-        400,
-        200, 200, 200, 200, 200, 1000
-    ];
-
-    /// <summary>
-    /// 重置灯效状态
-    /// </summary>
-    public void Reset()
-    { }
-
-    /// <summary>
-    /// 计算当前帧颜色输出
-    /// </summary>
-    /// <param name="elapsedMs">从灯效启动至今的毫秒数</param>
-
-    public LedColor Update(long elapsedMs)
+    public HeartbeatEffect() : base([80, 100, 80, 600], green: true, red: true, yellow: false)
     {
-        long cycleMs = 0;
-        foreach (int p in Pattern) cycleMs += p;
-        long pos = elapsedMs % cycleMs;
-        int step = 0;
-        long accumulated = 0;
-        for (int i = 0; i < Pattern.Length; i++)
-        {
-            accumulated += Pattern[i];
-            if (pos < accumulated) { step = i; break; }
-        }
-        bool on = step % 2 == 0;
-        return new LedColor
-        {
-            Green = on ? Color.FromRgb(0, 192, 0) : Colors.Black,
-            Red = on ? Color.FromRgb(255, 68, 68) : Colors.Black,
-            Yellow = on ? Color.FromRgb(240, 160, 48) : Colors.Black
-        };
     }
+}
+
+/// <summary>
+/// 模式 11 SOS，字母间熄灭 600ms，循环间熄灭 1 秒
+/// </summary>
+public class SosEffect : PatternEffectBase
+{
+    public SosEffect() : base([
+        200, 200, 200, 200, 200, 600,
+        600, 200, 600, 200, 600, 600,
+        200, 200, 200, 200, 200, 1000
+    ], green: true, red: true, yellow: true)
+    { }
 }
 
 /// <summary>
@@ -540,6 +453,15 @@ public class PhaseChaseEffect : ILedEffect
 /// </summary>
 public class StrobeChaseEffect : ILedEffect
 {
+    public int? NextUpdateMs(long elapsedMs)
+    {
+        int pos = (int)(elapsedMs % 1680);
+
+        return pos >= 1360
+            ? 1680 - pos
+            : 80 - pos % 80;
+    }
+
     /// <summary>
     /// 重置灯效状态
     /// </summary>
@@ -631,8 +553,12 @@ public class TaichiEffect : ILedEffect
 /// <summary>
 /// 模式 18: HELLO 摩尔斯码
 /// </summary>
-public class HelloMorseEffect : ILedEffect
+public class HelloMorseEffect : PatternEffectBase
 {
+    public HelloMorseEffect() : base(Pattern, green: true, red: true, yellow: true)
+    {
+    }
+
     private static readonly int[] Pattern = BuildHelloPattern();
 
     private static int[] BuildHelloPattern()
@@ -650,38 +576,8 @@ public class HelloMorseEffect : ILedEffect
             p.RemoveAt(p.Count - 1);
             p.Add(i < codes.Length - 1 ? 600 : 1400);
         }
+
         return [.. p];
-    }
-
-    /// <summary>
-    /// 重置灯效状态
-    /// </summary>
-    public void Reset()
-    { }
-
-    /// <summary>
-    /// 计算当前帧颜色输出
-    /// </summary>
-    /// <param name="elapsedMs">从灯效启动至今的毫秒数</param>
-    public LedColor Update(long elapsedMs)
-    {
-        long cycleMs = 0;
-        foreach (int p in Pattern) cycleMs += p;
-        long pos = elapsedMs % cycleMs;
-        int step = 0;
-        long accumulated = 0;
-        for (int i = 0; i < Pattern.Length; i++)
-        {
-            accumulated += Pattern[i];
-            if (pos < accumulated) { step = i; break; }
-        }
-        bool on = step % 2 == 0;
-        return new LedColor
-        {
-            Green = on ? Color.FromRgb(0, 192, 0) : Colors.Black,
-            Red = on ? Color.FromRgb(255, 68, 68) : Colors.Black,
-            Yellow = on ? Color.FromRgb(240, 160, 48) : Colors.Black
-        };
     }
 }
 

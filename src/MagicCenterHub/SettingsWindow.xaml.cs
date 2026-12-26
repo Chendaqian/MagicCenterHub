@@ -3,10 +3,7 @@ using MagicCenterHub.Services;
 using Microsoft.Win32;
 using System.Diagnostics;
 using System.IO;
-using System.Net.Http;
 using System.Reflection;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -23,11 +20,9 @@ public partial class SettingsWindow : Window
 {
     private const string AppName = "MagicCenterHub";
     private const string RegRunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
-    private const string LatestReleaseApiUrl = "https://api.github.com/repos/ChenDaqian/MagicCenterHub/releases/latest";
-    private const string LatestReleaseUrl = "https://github.com/ChenDaqian/MagicCenterHub/releases/latest";
-    private static readonly HttpClient UpdateHttpClient = CreateUpdateHttpClient();
 
-    private readonly Settings _settings;
+    private Settings _settings;
+    private bool _autoStart;
     private readonly Action<Settings>? _onSaved;
     private readonly Action? _onPresetsChanged;
     private readonly Action<LedMode>? _onLedModeTest;
@@ -88,17 +83,6 @@ public partial class SettingsWindow : Window
         return items;
     }
 
-    private static HttpClient CreateUpdateHttpClient()
-    {
-        HttpClient client = new()
-        {
-            Timeout = TimeSpan.FromSeconds(10)
-        };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("MagicCenterHub");
-
-        return client;
-    }
-
     private static Version CurrentVersion => Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0);
 
     private static string GetCurrentVersionText()
@@ -117,10 +101,12 @@ public partial class SettingsWindow : Window
         try
         {
             using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RegRunKey, false);
-            ChkAutoStart.IsChecked = key?.GetValue(AppName) != null;
+            _autoStart = key?.GetValue(AppName) != null;
+            ChkAutoStart.IsChecked = _autoStart;
         }
-        catch
+        catch (Exception error)
         {
+            AppLog.Warn($"读取开机启动设置失败：{error.Message}");
             ChkAutoStart.IsChecked = false;
         }
 
@@ -158,14 +144,14 @@ public partial class SettingsWindow : Window
         TxtPollInterval.Text = _settings.PollIntervalMs.ToString();
 
         // 温度上限
-        TxtCpuMaxTemp.Text = _settings.CpuMaxTempC.ToString("F0");
-        TxtGpuMaxTemp.Text = _settings.GpuMaxTempC.ToString("F0");
+        TxtCpuMaxTemp.Text = _settings.CpuMaxTempC.ToString();
+        TxtGpuMaxTemp.Text = _settings.GpuMaxTempC.ToString();
 
         // 颜色阈值
-        TxtUsageGreen.Text = _settings.ColorThresholds.UsageGreen.ToString("F0");
-        TxtUsageYellow.Text = _settings.ColorThresholds.UsageYellow.ToString("F0");
-        TxtTempGreen.Text = _settings.ColorThresholds.TempGreen.ToString("F0");
-        TxtTempYellow.Text = _settings.ColorThresholds.TempYellow.ToString("F0");
+        TxtUsageGreen.Text = _settings.ColorThresholds.UsageGreen.ToString();
+        TxtUsageYellow.Text = _settings.ColorThresholds.UsageYellow.ToString();
+        TxtTempGreen.Text = _settings.ColorThresholds.TempGreen.ToString();
+        TxtTempYellow.Text = _settings.ColorThresholds.TempYellow.ToString();
 
         // LED 灯效
         ChkHideLed.IsChecked = _settings.HideLed;
@@ -177,7 +163,7 @@ public partial class SettingsWindow : Window
 
     private void LoadPanelOrder(IEnumerable<string>? order)
     {
-        List<string> normalized = MainWindow.NormalizePanelOrder(order);
+        List<string> normalized = SettingsValidator.NormalizePanelOrder(order);
         _panelOrderItems = new List<PanelOrderItemModel>(normalized.Count);
         for (int index = 0; index < normalized.Count; index++)
         {
@@ -303,8 +289,25 @@ public partial class SettingsWindow : Window
         LedPreviewCard.Opacity = enabled
             ? 1.0
             : 0.48;
-        if (!enabled)
-            LedTestStatusText.Text = "已隐藏 LED 灯柱（命名管道已关闭）";
+        LedTestStatusText.Text = enabled
+            ? "点击下方按钮预览灯效"
+            : "隐藏灯柱后，命名管道会随之关闭";
+    }
+
+    private bool SavePresets(List<WindowPositionPreset> presets)
+    {
+        if (!SettingsService.Save(_settings with { PositionPresets = presets }, out string error))
+        {
+            ShowError(error);
+
+            return false;
+        }
+
+        _settings.PositionPresets = presets;
+        LoadPresets();
+        _onPresetsChanged?.Invoke();
+
+        return true;
     }
 
     private void LoadPresets()
@@ -365,17 +368,18 @@ public partial class SettingsWindow : Window
             top = t;
         }
 
-        _settings.PositionPresets.Add(new WindowPositionPreset
+        List<WindowPositionPreset> presets = [.. _settings.PositionPresets];
+        presets.Add(new WindowPositionPreset
         {
             Name = name,
             Left = left,
             Top = top
         });
 
-        SettingsService.Save(_settings);
-        LoadPresets();
+        if (!SavePresets(presets))
+            return;
+
         TxtPresetName.Text = string.Empty;
-        _onPresetsChanged?.Invoke();
         ShowStatus($"已保存预设: {name}");
     }
 
@@ -398,10 +402,10 @@ public partial class SettingsWindow : Window
     {
         if (sender is FrameworkElement btn && btn.Tag is WindowPositionPreset preset)
         {
-            _settings.PositionPresets.Remove(preset);
-            SettingsService.Save(_settings);
-            LoadPresets();
-            _onPresetsChanged?.Invoke();
+            List<WindowPositionPreset> presets = [.. _settings.PositionPresets];
+            if (!presets.Remove(preset) || !SavePresets(presets))
+                return;
+
             ShowStatus($"已删除预设: {preset.Name}");
         }
     }
@@ -464,13 +468,13 @@ public partial class SettingsWindow : Window
         if (oldIndex < 0 || newIndex < 0 || oldIndex == newIndex)
             return;
 
-        _settings.PositionPresets.RemoveAt(oldIndex);
-        _settings.PositionPresets.Insert(newIndex, droppedData);
+        List<WindowPositionPreset> presets = [.. _settings.PositionPresets];
+        presets.RemoveAt(oldIndex);
+        presets.Insert(newIndex, droppedData);
+        if (!SavePresets(presets))
+            return;
 
-        SettingsService.Save(_settings);
-        LoadPresets();
         PresetList.SelectedItem = droppedData;
-        _onPresetsChanged?.Invoke();
         ShowStatus($"已移动预设: {droppedData.Name}");
     }
 
@@ -523,29 +527,14 @@ public partial class SettingsWindow : Window
             return;
 
         Settings defaults = new();
-        _settings.WindowLeft = defaults.WindowLeft;
-        _settings.WindowTop = defaults.WindowTop;
-        _settings.WindowTopMost = defaults.WindowTopMost;
-        _settings.HideHudTaskbar = defaults.HideHudTaskbar;
-        _settings.RestoreHudTaskbarOnExit = defaults.RestoreHudTaskbarOnExit;
-        _settings.BlockHudCursor = defaults.BlockHudCursor;
-        _settings.AutoStandbyOnHudDisconnect = defaults.AutoStandbyOnHudDisconnect;
-        _settings.Theme = defaults.Theme;
-        _settings.HideLed = defaults.HideLed;
-        _settings.PanelOrder = defaults.PanelOrder;
-        _settings.CpuMaxTempC = defaults.CpuMaxTempC;
-        _settings.GpuMaxTempC = defaults.GpuMaxTempC;
-        _settings.PollIntervalMs = defaults.PollIntervalMs;
-        _settings.ColorThresholds = defaults.ColorThresholds;
-        _settings.PositionPresets = defaults.PositionPresets;
-        _settings.DefaultLedMode = defaults.DefaultLedMode;
-        _settings.LedIdleRestoreSeconds = defaults.LedIdleRestoreSeconds;
+        bool saved = Commit(defaults, false);
+        if (!ReferenceEquals(_settings, defaults))
+            return;
 
         LoadValues();
-        ChkAutoStart.IsChecked = false;
         LoadPresets();
-
-        if (SaveSettings())
+        _onPresetsChanged?.Invoke();
+        if (saved)
             ShowStatus("已恢复默认配置");
     }
 
@@ -557,75 +546,76 @@ public partial class SettingsWindow : Window
 
     private bool SaveSettings()
     {
-        // 开机启动
-        try
+        static double Number(TextBox input) => double.TryParse(input.Text, out double value)
+            ? value
+            : double.NaN;
+        static int Integer(TextBox input) => int.TryParse(input.Text, out int value)
+            ? value
+            : -1;
+
+        Settings draft = _settings with
         {
-            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RegRunKey, true);
-            if (ChkAutoStart.IsChecked == true)
+            WindowTopMost = ChkTopMost.IsChecked == true,
+            HideHudTaskbar = ChkHideHudTaskbar.IsChecked == true,
+            RestoreHudTaskbarOnExit = ChkRestoreHudTaskbarOnExit.IsChecked == true,
+            BlockHudCursor = ChkBlockHudCursor.IsChecked == true,
+            AutoStandbyOnHudDisconnect = ChkHudStandby.IsChecked == true,
+            Theme = GetSelectedThemeId(),
+            PanelOrder = _panelOrderItems.Select(item => item.Id).ToList(),
+            WindowLeft = Number(TxtWinLeft),
+            WindowTop = Number(TxtWinTop),
+            PollIntervalMs = Integer(TxtPollInterval),
+            CpuMaxTempC = Number(TxtCpuMaxTemp),
+            GpuMaxTempC = Number(TxtGpuMaxTemp),
+            ColorThresholds = new ColorThresholds
             {
-                string exePath = Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
-                key?.SetValue(AppName, exePath);
-            }
-            else
+                UsageGreen = Number(TxtUsageGreen),
+                UsageYellow = Number(TxtUsageYellow),
+                TempGreen = Number(TxtTempGreen),
+                TempYellow = Number(TxtTempYellow)
+            },
+            HideLed = ChkHideLed.IsChecked == true,
+            DefaultLedMode = CmbDefaultLedMode.SelectedIndex,
+            LedIdleRestoreSeconds = Integer(TxtLedIdleRestore)
+        };
+
+        return Commit(draft, ChkAutoStart.IsChecked == true);
+    }
+
+    private bool Commit(Settings draft, bool autoStart)
+    {
+        if (!SettingsService.Save(draft, out string error))
+        {
+            ShowError(error);
+
+            return false;
+        }
+
+        _settings = draft;
+        _savedThemeId = draft.Theme;
+        ThemeService.Apply(draft.Theme);
+        _onSaved?.Invoke(draft);
+
+        if (autoStart || _autoStart)
+        {
+            try
             {
-                key?.DeleteValue(AppName, false);
+                using RegistryKey key = Registry.CurrentUser.CreateSubKey(RegRunKey);
+                if (autoStart)
+                    key.SetValue(AppName, $"\"{Environment.ProcessPath}\"");
+                else
+                    key.DeleteValue(AppName, false);
+
+                _autoStart = autoStart;
+            }
+            catch (Exception exception)
+            {
+                AppLog.Warn($"保存开机启动设置失败：{exception.Message}");
+                ShowError($"配置已写入，但开机启动设置失败：{exception.Message}");
+
+                return false;
             }
         }
-        catch { }
-
-        // 窗口置顶与小屏选项
-        _settings.WindowTopMost = ChkTopMost.IsChecked == true;
-        _settings.HideHudTaskbar = ChkHideHudTaskbar.IsChecked == true;
-        _settings.RestoreHudTaskbarOnExit = ChkRestoreHudTaskbarOnExit.IsChecked == true;
-        _settings.BlockHudCursor = ChkBlockHudCursor.IsChecked == true;
-        _settings.AutoStandbyOnHudDisconnect = ChkHudStandby.IsChecked == true;
-
-        // 外观主题与面板顺序
-        _settings.Theme = GetSelectedThemeId();
-        _savedThemeId = _settings.Theme;
-        ThemeService.Apply(_settings.Theme);
-
-        _settings.PanelOrder = _panelOrderItems.Select(item => item.Id).ToList();
-
-        // 窗口位置
-        if (double.TryParse(TxtWinLeft.Text, out double winLeft))
-            _settings.WindowLeft = winLeft;
-        if (double.TryParse(TxtWinTop.Text, out double winTop))
-            _settings.WindowTop = winTop;
-
-        // 采集间隔
-        if (int.TryParse(TxtPollInterval.Text, out int pollMs) && pollMs >= 500)
-            _settings.PollIntervalMs = pollMs;
-
-        // 温度上限
-        if (double.TryParse(TxtCpuMaxTemp.Text, out double cpuMax))
-            _settings.CpuMaxTempC = cpuMax;
-        if (double.TryParse(TxtGpuMaxTemp.Text, out double gpuMax))
-            _settings.GpuMaxTempC = gpuMax;
-
-        // 颜色阈值
-        if (double.TryParse(TxtUsageGreen.Text, out double ug))
-            _settings.ColorThresholds.UsageGreen = ug;
-        if (double.TryParse(TxtUsageYellow.Text, out double uy))
-            _settings.ColorThresholds.UsageYellow = uy;
-        if (double.TryParse(TxtTempGreen.Text, out double tg))
-            _settings.ColorThresholds.TempGreen = tg;
-        if (double.TryParse(TxtTempYellow.Text, out double ty))
-            _settings.ColorThresholds.TempYellow = ty;
-
-        // LED 灯效
-        _settings.HideLed = ChkHideLed.IsChecked == true;
-        if (CmbDefaultLedMode.SelectedItem is ComboBoxItem selectedMode && selectedMode.Tag is string tagStr && int.TryParse(tagStr, out int ledMode))
-        {
-            _settings.DefaultLedMode = ledMode;
-        }
-        if (int.TryParse(TxtLedIdleRestore.Text, out int idleSeconds) && idleSeconds >= 0)
-        {
-            _settings.LedIdleRestoreSeconds = idleSeconds;
-        }
-
-        SettingsService.Save(_settings);
-        _onSaved?.Invoke(_settings);
 
         ShowStatus("已保存");
 
@@ -635,12 +625,14 @@ public partial class SettingsWindow : Window
     private void ShowStatus(string message)
     {
         StatusText.Text = message;
+        StatusText.ToolTip = null;
         StatusText.SetResourceReference(TextBlock.ForegroundProperty, "SettingsSuccess");
     }
 
     private void ShowError(string message)
     {
         StatusText.Text = message;
+        StatusText.ToolTip = message;
         StatusText.SetResourceReference(TextBlock.ForegroundProperty, "SettingsError");
     }
 
@@ -707,7 +699,7 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            (Version latestVersion, string releaseUrl) = await GetLatestReleaseAsync();
+            (Version latestVersion, string releaseUrl) = await UpdateService.GetLatestReleaseAsync();
 
             if (latestVersion > CurrentVersion)
             {
@@ -736,102 +728,6 @@ public partial class SettingsWindow : Window
         {
             BtnCheckUpdate.IsEnabled = true;
         }
-    }
-
-    private static async Task<(Version Version, string Url)> GetLatestReleaseAsync()
-    {
-        try
-        {
-            return await GetLatestReleaseFromApiAsync();
-        }
-        catch (Exception apiException)
-        {
-            try
-            {
-                return await GetLatestReleaseFromPageAsync();
-            }
-            catch (Exception pageException)
-            {
-                throw new InvalidOperationException(
-                    $"GitHub API 和 Release 页面均无法访问：{pageException.Message}", apiException);
-            }
-        }
-    }
-
-    private static async Task<(Version Version, string Url)> GetLatestReleaseFromApiAsync()
-    {
-        using HttpResponseMessage response = await UpdateHttpClient.GetAsync(LatestReleaseApiUrl);
-        response.EnsureSuccessStatusCode();
-
-        await using Stream responseStream = await response.Content.ReadAsStreamAsync();
-        using JsonDocument document = await JsonDocument.ParseAsync(responseStream);
-        JsonElement root = document.RootElement;
-
-        if (!root.TryGetProperty("tag_name", out JsonElement tagElement) ||
-            !TryParseReleaseVersion(tagElement.GetString(), out Version latestVersion))
-        {
-            throw new InvalidOperationException("GitHub Release 版本无效。");
-        }
-
-        string releaseUrl = LatestReleaseUrl;
-        if (root.TryGetProperty("html_url", out JsonElement urlElement) &&
-            Uri.TryCreate(urlElement.GetString(), UriKind.Absolute, out Uri? parsedUrl) &&
-            parsedUrl.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
-        {
-            releaseUrl = parsedUrl.AbsoluteUri;
-        }
-
-        return (latestVersion, releaseUrl);
-    }
-
-    private static async Task<(Version Version, string Url)> GetLatestReleaseFromPageAsync()
-    {
-        using HttpResponseMessage response = await UpdateHttpClient.GetAsync(
-            LatestReleaseUrl, HttpCompletionOption.ResponseHeadersRead);
-        response.EnsureSuccessStatusCode();
-
-        Uri? finalUri = response.RequestMessage?.RequestUri;
-        string? tagName = finalUri?.Segments.LastOrDefault()?.Trim('/');
-        string releaseUrl = finalUri?.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) == true
-            ? finalUri.AbsoluteUri
-            : LatestReleaseUrl;
-
-        string pageContent = await response.Content.ReadAsStringAsync();
-        if (!TryParseReleaseVersion(tagName, out Version latestVersion))
-        {
-            Match tagMatch = Regex.Match(
-                pageContent,
-                @"/ChenDaqian/MagicCenterHub/releases/tag/([^""/?<]+)",
-                RegexOptions.IgnoreCase);
-            tagName = tagMatch.Success ? tagMatch.Groups[1].Value : null;
-            releaseUrl = tagName == null
-                ? releaseUrl
-                : $"https://github.com/ChenDaqian/MagicCenterHub/releases/tag/{tagName}";
-        }
-
-        if (!TryParseReleaseVersion(tagName, out latestVersion))
-            throw new InvalidOperationException("无法从 GitHub Release 页面读取版本。");
-
-        return (latestVersion, releaseUrl);
-    }
-
-    private static bool TryParseReleaseVersion(string? tagName, out Version version)
-    {
-        version = new Version(0, 0, 0);
-        if (string.IsNullOrWhiteSpace(tagName))
-            return false;
-
-        string normalized = tagName.Trim().TrimStart('v', 'V');
-        int suffixIndex = normalized.IndexOfAny(['-', '+']);
-        if (suffixIndex >= 0)
-            normalized = normalized[..suffixIndex];
-
-        if (!Version.TryParse(normalized, out Version? parsedVersion) || parsedVersion == null)
-            return false;
-
-        version = parsedVersion;
-
-        return true;
     }
 
     /// <summary>

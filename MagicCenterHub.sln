@@ -14,6 +14,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "SolutionItems", "SolutionIt
 		README.zh-CN.md = README.zh-CN.md
 	EndProjectSection
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MagicCenterHub.Tests", "tests\MagicCenterHub.Tests\MagicCenterHub.Tests.csproj", "{06BA6DFB-447B-473A-8C12-BE9925344B9A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -24,6 +26,10 @@ Global
 		{7B7D436A-912F-E4A6-D795-8199B6AB93E6}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{7B7D436A-912F-E4A6-D795-8199B6AB93E6}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{7B7D436A-912F-E4A6-D795-8199B6AB93E6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{06BA6DFB-447B-473A-8C12-BE9925344B9A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{06BA6DFB-447B-473A-8C12-BE9925344B9A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{06BA6DFB-447B-473A-8C12-BE9925344B9A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{06BA6DFB-447B-473A-8C12-BE9925344B9A}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

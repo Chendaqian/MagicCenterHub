@@ -6,14 +6,14 @@
 
 A Windows desktop monitoring widget with real-time hardware metrics and Claude Code hook LED indicator.
 
-[中文文档](https://github.com/Chendaqian/MagicCenterHub/blob/master/README.zh-CN.md) · [User guide / Wiki]([wiki/wiki.md](https://github.com/Chendaqian/MagicCenterHub/wiki))
+[中文文档](https://github.com/Chendaqian/MagicCenterHub/blob/master/README.zh-CN.md) · [User guide / Wiki](wiki/wiki.md)
 
 [![.NET 8](https://img.shields.io/badge/.NET-8-blue)](https://dotnet.microsoft.com/)
 [![WPF](https://img.shields.io/badge/UI-WPF-purple)](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/)
 [![Windows](https://img.shields.io/badge/Platform-Windows-0078d4)](https://www.microsoft.com/windows)
 [![GitHub Release](https://img.shields.io/github/v/release/ChenDaqian/MagicCenterHub?label=Release)](https://github.com/ChenDaqian/MagicCenterHub/releases/latest)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/ChenDaqian/MagicCenterHub/publish.yml?label=Build)](https://github.com/ChenDaqian/MagicCenterHub/actions/workflows/publish.yml)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE.txt)
 [![GitHub Stars](https://img.shields.io/github/stars/ChenDaqian/MagicCenterHub?style=flat)](https://github.com/ChenDaqian/MagicCenterHub/stargazers)
 [![GitHub Downloads](https://img.shields.io/github/downloads/ChenDaqian/MagicCenterHub/total?style=flat)](https://github.com/ChenDaqian/MagicCenterHub/releases/latest)
 [![GitHub Last Commit](https://img.shields.io/github/last-commit/ChenDaqian/MagicCenterHub?style=flat)](https://github.com/ChenDaqian/MagicCenterHub/commits/master)
@@ -70,22 +70,22 @@ Three-color LED (Red/Yellow/Green) reflects Claude Code tool call status in real
 | SessionEnd | 17 - Taichi | — |
 | Notification | — | BurntToast Windows notification |
 
-> LED mapping is configured in `hooks/claude-code-settings-example.json`, not hardcoded in the application.
+> LED mapping is configured in [hooks/claude-code-settings-example.json](src/MagicCenterHub/hooks/claude-code-settings-example.json), not hardcoded in the application.
 > Notification events use BurntToast to display Windows toast notifications via the `Notification` hook.
 
 ## Tech Stack
 
-- **Language**: C# 7.3 (.NET 8, net8.0-windows)
+- **Language**: C# 12 (.NET 8, net8.0-windows)
 - **UI**: WPF
 - **Hardware Data**: [LibreHardwareMonitorLib with the Panther Lake GT patch](tools/Intel358HMonitorTest/README.md)
-- **Serialization**: Newtonsoft.Json
+- **Serialization**: System.Text.Json
 
 ## Project Structure
 
 ```
 src/MagicCenterHub/
 ├── App.xaml / App.xaml.cs              # Entry: single instance, tray icon, auto-start
-├── MainWindow.xaml / .cs               # Main window: 1428x284 layout, LED animation loop
+├── MainWindow.xaml / .cs               # Main window: 1426x280 layout, LED visibility
 ├── SettingsWindow.xaml / .cs           # Settings and LED tests
 ├── Utils/
 │   ├── PercentToWidthConverter.cs      # Progress bar percentage→width converter
@@ -95,6 +95,11 @@ src/MagicCenterHub/
 │   ├── HardwareData.cs                 # Hardware data model
 │   └── LedMode.cs                      # 20 LED effect modes enum
 ├── Services/
+│   ├── LedController.cs               # LED scheduling and idle restore
+│   ├── WindowPlacement.cs             # Window placement and DPI
+│   ├── TrayMenuService.cs             # Tray menu and icon
+│   ├── SettingsValidator.cs           # Settings validation
+│   ├── UpdateService.cs               # Release checks
 │   ├── SettingsService.cs              # JSON config persistence
 │   ├── LibreHardwareProvider.cs        # LibreHardwareMonitor sensor mapping
 │   ├── HardwareMonitorService.cs       # Background polling and resume handling
@@ -120,9 +125,16 @@ Config file path: `%AppData%\MagicCenterHub\settings.json`
 
 | Field | Description | Default |
 |-------|-------------|---------|
-| WindowLeft | Window X position | -1499 |
-| WindowTop | Window Y position | -769 |
+| WindowLeft | Window X position | -1 |
+| WindowTop | Window Y position | -1 |
 | WindowTopMost | Always on top | true |
+| HideHudTaskbar | Hide the HUD taskbar | true |
+| RestoreHudTaskbarOnExit | Restore the taskbar on exit | false |
+| BlockHudCursor | Keep the cursor off the HUD | true |
+| AutoStandbyOnHudDisconnect | Stand by when disconnected | true |
+| Theme | Color theme | System |
+| HideLed | Hide LEDs and stop the pipe | false |
+| PanelOrder | Panel order | Cpu, Gpu, RamPower, DiskNetwork |
 | PollIntervalMs | Hardware polling interval (ms) | 3000 |
 | CpuMaxTempC | CPU max temperature | 100 |
 | GpuMaxTempC | GPU max temperature | 95 |
@@ -134,7 +146,7 @@ Config file path: `%AppData%\MagicCenterHub\settings.json`
 | DefaultLedMode | Default LED effect mode (0-19, applied on startup and idle restore) | 17 |
 | LedIdleRestoreSeconds | LED idle restore time in seconds (0 = disabled) | 600 |
 
-The Settings window provides five sections: General, Window Position, Hardware Monitoring, LED Effects, and About. LED effect testing is available below the LED effect settings.
+The Settings window provides six sections including General, Appearance and Layout, Window Position, Hardware Monitoring, LED Effects, and About. LED effect testing is available below the LED effect settings.
 
 ## Prerequisites
 
@@ -142,49 +154,22 @@ The Settings window provides five sections: General, Window Position, Hardware M
 2. **Administrator privileges** — Run MagicCenterHub as administrator to read hardware sensors. Unavailable readings show N/A.
 3. **Lenovo MagicBay HUD** — Small secondary display, see [Lenovo MagicBay HUD](https://support.lenovo.com/us/zc/accessories/acc500406)
 
-## HUD Auto-Start
+## HUD standby
 
-When the Lenovo MagicBay HUD is connected, MagicCenterHub launches automatically; when disconnected, it shuts down automatically.
+Automatic standby is on by default. Disconnecting the HUD hides the widget and pauses polling and animation. To use a regular display, open Settings → General from the tray and disable automatic standby. A coordinate of `-1` selects automatic placement.
 
-Script: [`Scripts/Monitor-HUD.ps1`](Scripts/Monitor-HUD.ps1)
+Display changes and resume events trigger checks, with a 15-second fallback poll. Saving keeps the previous readable configuration in `settings.json.bak`. The application reads this backup if the main file is corrupt.
 
-### How It Works
+## Tests
 
-1. Windows logs Event ID 1010 (device removed) in `Microsoft-Windows-Kernel-PnP/Device Management` when the HUD is unplugged
-2. A Task Scheduler task triggers on this event and runs the script
-3. The script kills the MagicCenterHub process immediately on disconnect
-4. It then polls every 2 seconds (up to 120s) waiting for the device to reappear
-5. Once reconnected, it waits 10 seconds for device initialization, then launches MagicCenterHub
-6. A login trigger also checks on user login in case the HUD is already connected
-
-### Create Scheduled Task (Manual)
-
-Run in an **elevated PowerShell**:
-
-```powershell
-$AppPath = "D:\Source\Repos\MagicCenterHub\src\MagicCenterHub\bin\Debug\net8.0-windows\MagicCenterHub.exe"
-$ScriptPath = "D:\Source\Repos\MagicCenterHub\Scripts\Monitor-HUD.ps1"
-
-$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ScriptPath`""
-
-# Event trigger: fires on device removal (Event ID 1010)
-$CIMTriggerClass = Get-CimClass -ClassName MSFT_TaskEventTrigger -Namespace Root/Microsoft/Windows/TaskScheduler
-$eventTrigger = New-CimInstance -CimClass $CIMTriggerClass -ClientOnly
-$eventTrigger.Subscription = '<QueryList><Query Id="0" Path="Microsoft-Windows-Kernel-PnP/Device Management"><Select Path="Microsoft-Windows-Kernel-PnP/Device Management">*[System[(EventID=1010)]] and *[EventData[Data[@Name="DeviceInstanceId"] and (Data="USB\VID_17EF&amp;PID_1117\20616172")]]</Select></Query></QueryList>'
-$eventTrigger.Delay = "PT5S"
-$eventTrigger.Enabled = $true
-
-$loginTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::FromSeconds(30))
-
-Register-ScheduledTask -TaskName "Monitor-HUD" -Action $action -Trigger @($eventTrigger, $loginTrigger) -Settings $settings -Force
-```
+On Windows, run `dotnet test MagicCenterHub.sln -c Release`. The tests use isolated pipes and temporary files and require no HUD.
 
 ## Build and release
 
 Run the following at the repository root with PowerShell 7.
 
 ```powershell
+$ErrorActionPreference = 'Stop'
 pwsh -File Scripts/Publish-Artifacts.ps1
 ```
 
@@ -201,11 +186,13 @@ For a GitHub release, set the project version and add the matching dated section
 
 ## Named Pipe Protocol
 
+Replace `C:/MagicCenterHub` in the example with the absolute path to the extracted folder or the repository's `src/MagicCenterHub` directory. Merge the events into your [Claude Code hooks settings](https://code.claude.com/docs/en/hooks). Use PowerShell 7. Only notifications require BurntToast. The `-Notification` switch reads the JSON `message` field from stdin and leaves the LEDs unchanged. Missing, noninteger and out-of-range modes are ignored.
+
 - Pipe name: `\\.\pipe\ClaudeCodeMagicCenterHub`
 - Message format: `{"ledMode": N}` (N = 0-19, LED effect mode number)
-- Test command: `powershell -File send-hook.ps1 -LedMode 2`
+- Test command: `pwsh -NoProfile -File src/MagicCenterHub/hooks/send-hook.ps1 -LedMode 2 -NoNotify`
 
-> The mapping from Claude Code events to LED mode numbers is configured in `hooks/claude-code-settings-example.json`.
+> The mapping from Claude Code events to LED mode numbers is configured in [hooks/claude-code-settings-example.json](src/MagicCenterHub/hooks/claude-code-settings-example.json).
 
 ## Contributors
 

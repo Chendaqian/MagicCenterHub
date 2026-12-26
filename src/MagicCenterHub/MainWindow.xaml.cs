@@ -2,7 +2,6 @@ using MagicCenterHub.Models;
 using MagicCenterHub.Services;
 using MagicCenterHub.ViewModels;
 using System.ComponentModel;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -18,20 +17,15 @@ namespace MagicCenterHub;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private const int HudHorizontalOverhangDip = 1;
-    private const int SwShowNoActivate = 4;
-    private const uint SwpNoZOrder = 0x0004;
-    private const uint SwpNoActivate = 0x0010;
-    private static readonly string[] DefaultPanelOrder = ["Cpu", "Gpu", "RamPower", "DiskNetwork"];
+    private readonly WindowPlacement _placement;
     private readonly MainViewModel _viewModel;
     private readonly HardwareMonitorService _hwMonitor;
     private readonly NamedPipeListenerService _pipeListener;
-    private readonly Settings _settings;
+    private Settings _settings;
     private readonly HudTaskbarService _hudTaskbar;
     private readonly Size _hudSize;
     private bool? _standby;
     private bool _followHudPosition;
-    private bool _isLedRunning;
     private bool _isFullScreen;
     private double _normalLeft;
     private double _normalTop;
@@ -56,6 +50,7 @@ public partial class MainWindow : Window
     internal MainWindow(Settings settings, HudTaskbarService hudTaskbar)
     {
         InitializeComponent();
+        _placement = new WindowPlacement(this);
         _hudSize = new Size(Width, Height);
         _settings = settings;
         _hudTaskbar = hudTaskbar;
@@ -67,8 +62,13 @@ public partial class MainWindow : Window
         _hwMonitor.DataUpdated += _viewModel.UpdateHardwareData;
         _pipeListener = new NamedPipeListenerService();
         _pipeListener.HookMessageReceived += msg =>
-            Dispatcher.InvokeAsync(() => _viewModel.HandleHookMessage(msg));
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!_settings.HideLed)
+                    _viewModel.HandleHookMessage(msg);
+            });
 
+        IsVisibleChanged += (_, _) => _viewModel.SetLedVisible(IsVisible && !_settings.HideLed);
         ApplyPanelOrder();
         ApplyLedVisibility();
     }
@@ -89,7 +89,6 @@ public partial class MainWindow : Window
         if (standby)
         {
             Hide();
-            StopLedAnimation();
             _viewModel.PauseLed();
             _hwMonitor.Stop();
             return;
@@ -117,33 +116,11 @@ public partial class MainWindow : Window
         if (!IsVisible)
             Show();
         _hwMonitor.Start(_settings.PollIntervalMs);
-        if (!_settings.HideLed)
-            StartLedAnimation();
-    }
-
-    private void StartLedAnimation()
-    {
-        if (_isLedRunning) return;
-        _isLedRunning = true;
-        CompositionTarget.Rendering += OnRendering;
-    }
-
-    private void StopLedAnimation()
-    {
-        if (!_isLedRunning) return;
-        _isLedRunning = false;
-        CompositionTarget.Rendering -= OnRendering;
-    }
-
-    private void OnRendering(object? sender, EventArgs e)
-    {
-        if (IsVisible)
-            _viewModel.UpdateLed();
     }
 
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        RestoreNormalWindowState();
+        _placement.RestoreNormalWindowState();
         Focus();
         bool wasFollowing = _followHudPosition;
         Point start = new(Left, Top);
@@ -155,7 +132,7 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        RestoreNormalWindowState();
+        _placement.RestoreNormalWindowState();
         double step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 1;
         double left = Left;
         double top = Top;
@@ -208,7 +185,6 @@ public partial class MainWindow : Window
     {
         SaveWindowPosition();
         Hide();
-        StopLedAnimation();
         _viewModel.Dispose();
         _hwMonitor.Dispose();
         _pipeListener.Dispose();
@@ -227,107 +203,28 @@ public partial class MainWindow : Window
         }
 
         // 首次启动：找最接近窗口尺寸的小屏幕
-        if (!TrySetBestScreenPosition())
+        if (!_placement.TrySetBestScreenPosition())
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-    }
-
-    private Matrix GetWindowTransform()
-    {
-        // 从托盘首次恢复时窗口尚未显示，先创建句柄以获取实际 DPI。
-        nint handle = new WindowInteropHelper(this).EnsureHandle();
-
-        return HwndSource.FromHwnd(handle)?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
     }
 
     private bool SetHudPosition(WinForms.Screen hudScreen)
     {
         _followHudPosition = true;
-        RestoreNormalWindowState();
-        Drawing.Rectangle bounds = hudScreen.Bounds;
-        Matrix transform = GetWindowTransform();
-        int horizontalOverhang = (int)Math.Round(HudHorizontalOverhangDip * transform.M11);
-        int x = bounds.Left - horizontalOverhang;
+        _placement.RestoreNormalWindowState();
+        Matrix transform = _placement.GetWindowTransform();
+        Drawing.Rectangle bounds = WindowPlacement.CalculateHudBounds(hudScreen.Bounds, _hudSize, transform);
         if (_isFullScreen)
         {
-            _normalLeft = x / transform.M11;
+            _normalLeft = bounds.Left / transform.M11;
             _normalTop = bounds.Top / transform.M22;
 
             return ApplyFullScreenBounds(hudScreen);
         }
 
-        int width = Math.Min((int)Math.Round(_hudSize.Width * transform.M11), bounds.Width + horizontalOverhang * 2);
-        int height = Math.Min((int)Math.Round(_hudSize.Height * transform.M22), bounds.Height);
-        Width = width / transform.M11;
-        Height = height / transform.M22;
+        Width = bounds.Width / transform.M11;
+        Height = bounds.Height / transform.M22;
 
-        return MoveToScreenBounds(x, bounds.Top, width, height);
-    }
-
-    private bool MoveToScreenPoint(int x, int y)
-    {
-        Matrix transform = GetWindowTransform();
-        int width = (int)Math.Round(Width * transform.M11);
-        int height = (int)Math.Round(Height * transform.M22);
-
-        return MoveToScreenBounds(x, y, width, height);
-    }
-
-    private bool MoveToScreenBounds(int x, int y, int width, int height)
-    {
-        nint handle = new WindowInteropHelper(this).EnsureHandle();
-        if (IsIconic(handle) || IsZoomed(handle))
-            return false;
-
-        if (GetWindowRect(handle, out NativeRect rect) && rect.Left == x && rect.Top == y &&
-            rect.Right - rect.Left == width && rect.Bottom - rect.Top == height)
-            return true;
-
-        return SetWindowPos(handle, 0, x, y, width, height, SwpNoZOrder | SwpNoActivate);
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool IsIconic(nint handle);
-
-    [DllImport("user32.dll")]
-    private static extern bool IsZoomed(nint handle);
-
-    [DllImport("user32.dll")]
-    private static extern bool ShowWindow(nint handle, int command);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetWindowRect(nint handle, out NativeRect rect);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(nint handle, nint insertAfter, int x, int y, int width, int height, uint flags);
-
-    private bool TrySetBestScreenPosition()
-    {
-        WinForms.Screen? bestScreen = FindBestScreen();
-        if (bestScreen == null)
-            return false;
-
-        System.Drawing.Rectangle area = bestScreen.WorkingArea;
-
-        return MoveToScreenPoint(area.Left, area.Top);
-    }
-
-    private System.Windows.Forms.Screen? FindBestScreen()
-    {
-        System.Windows.Forms.Screen? bestScreen = null;
-        double bestDiff = double.MaxValue;
-        Matrix transform = GetWindowTransform();
-
-        foreach (WinForms.Screen screen in DisplayLocator.GetScreens())
-        {
-            double diff = Math.Abs(screen.Bounds.Width - Width * transform.M11) +
-                Math.Abs(screen.Bounds.Height - Height * transform.M22);
-            if (diff < bestDiff)
-            {
-                bestDiff = diff;
-                bestScreen = screen;
-            }
-        }
-        return bestScreen;
+        return _placement.MoveToScreenBounds(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
     }
 
     /// <summary>
@@ -335,36 +232,30 @@ public partial class MainWindow : Window
     /// </summary>
     public void MoveToAutoPosition()
     {
-        RestoreNormalWindowState();
+        _placement.RestoreNormalWindowState();
         WinForms.Screen? hudScreen = DisplayLocator.FindHudScreen();
         bool positioned = hudScreen != null
             ? SetHudPosition(hudScreen)
-            : !_settings.AutoStandbyOnHudDisconnect && TrySetBestScreenPosition();
+            : !_settings.AutoStandbyOnHudDisconnect && _placement.TrySetBestScreenPosition();
         if (positioned)
             SaveWindowPosition();
     }
 
     private void SaveWindowPosition()
     {
-        if (IsInStandby || IsIconic(new WindowInteropHelper(this).Handle) ||
+        if (IsInStandby || _placement.IsMinimized ||
             (_settings.AutoStandbyOnHudDisconnect && DisplayLocator.FindHudScreen() == null))
             return;
 
-        RestoreNormalWindowState();
-        _settings.WindowLeft = Left;
-        _settings.WindowTop = Top;
-        SettingsService.Save(_settings);
-    }
+        _placement.RestoreNormalWindowState();
+        if (Left == _settings.WindowLeft && Top == _settings.WindowTop)
+            return;
 
-    private void RestoreNormalWindowState()
-    {
-        // 热插拔后 WPF 可能报告 Normal，但 Windows 仍在显示最小化图标。
-        nint handle = new WindowInteropHelper(this).Handle;
-        if (IsVisible && (IsIconic(handle) || IsZoomed(handle)))
-            ShowWindow(handle, SwShowNoActivate);
-
-        if (WindowState != WindowState.Normal)
-            WindowState = WindowState.Normal;
+        if (SettingsService.Save(_settings with { WindowLeft = Left, WindowTop = Top }))
+        {
+            _settings.WindowLeft = Left;
+            _settings.WindowTop = Top;
+        }
     }
 
     /// <summary>
@@ -399,11 +290,11 @@ public partial class MainWindow : Window
         Drawing.Rectangle area = _hudTaskbar.HasHiddenTaskbar(screen)
             ? screen.Bounds
             : screen.WorkingArea;
-        Matrix transform = GetWindowTransform();
+        Matrix transform = _placement.GetWindowTransform();
         Width = area.Width / transform.M11;
         Height = area.Height / transform.M22;
 
-        return MoveToScreenBounds(area.Left, area.Top, area.Width, area.Height);
+        return _placement.MoveToScreenBounds(area.Left, area.Top, area.Width, area.Height);
     }
 
     /// <summary>
@@ -411,38 +302,12 @@ public partial class MainWindow : Window
     /// </summary>
     public void ApplySettings(Settings newSettings)
     {
+        _settings = newSettings;
         Topmost = newSettings.WindowTopMost;
         _hwMonitor.UpdateInterval(newSettings.PollIntervalMs);
+        _viewModel.ApplySettings(newSettings);
         ApplyLedVisibility();
         ApplyPanelOrder();
-    }
-
-    /// <summary>
-    /// 规范化面板排序列表，确保包含且仅包含 4 个有效区块
-    /// </summary>
-    internal static List<string> NormalizePanelOrder(IEnumerable<string>? order)
-    {
-        List<string> normalized = new(DefaultPanelOrder.Length);
-        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-
-        if (order != null)
-        {
-            foreach (string id in order)
-            {
-                string? canonical = Array.Find(DefaultPanelOrder,
-                    item => string.Equals(item, id, StringComparison.OrdinalIgnoreCase));
-                if (canonical != null && seen.Add(canonical))
-                    normalized.Add(canonical);
-            }
-        }
-
-        foreach (string id in DefaultPanelOrder)
-        {
-            if (seen.Add(id))
-                normalized.Add(id);
-        }
-
-        return normalized;
     }
 
     private void ApplyLedVisibility()
@@ -458,9 +323,9 @@ public partial class MainWindow : Window
             ? new Thickness(8)
             : new Thickness(0, 8, 8, 8);
 
+        _viewModel.SetLedVisible(IsVisible && !hideLed);
         if (hideLed)
         {
-            StopLedAnimation();
             _viewModel.PauseLed();
             _pipeListener.Stop();
         }
@@ -468,16 +333,13 @@ public partial class MainWindow : Window
         {
             _pipeListener.Start();
             if (!IsInStandby)
-            {
                 _viewModel.ResumeLed();
-                StartLedAnimation();
-            }
         }
     }
 
     private void ApplyPanelOrder()
     {
-        List<string> order = NormalizePanelOrder(_settings.PanelOrder);
+        List<string> order = SettingsValidator.NormalizePanelOrder(_settings.PanelOrder);
         _settings.PanelOrder = order;
 
         ColumnDefinition[] columns = [PanelCol0, PanelCol1, PanelCol2, PanelCol3];
@@ -512,9 +374,9 @@ public partial class MainWindow : Window
             return;
 
         _followHudPosition = false;
-        RestoreNormalWindowState();
+        _placement.RestoreNormalWindowState();
         System.Drawing.Rectangle area = primary.WorkingArea;
-        double scale = GetWindowTransform().M11;
+        double scale = _placement.GetWindowTransform().M11;
         Left = area.Left / scale + (area.Width / scale - Width) / 2;
         Top = area.Top / scale + (area.Height / scale - Height) / 2;
     }
@@ -525,7 +387,7 @@ public partial class MainWindow : Window
     public void MoveToPosition(double left, double top)
     {
         _followHudPosition = false;
-        RestoreNormalWindowState();
+        _placement.RestoreNormalWindowState();
         Left = left;
         Top = top;
         SaveWindowPosition();

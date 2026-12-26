@@ -5,11 +5,11 @@ using WinForms = System.Windows.Forms;
 namespace MagicCenterHub.Services;
 
 /// <summary>
-/// 监听 HUD 连接状态，定期复查屏幕和任务栏。
+/// 优先响应显示设置和唤醒事件，低频轮询兜底
 /// </summary>
 internal sealed class HudDisplayMonitor : IDisposable
 {
-    private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly Action<WinForms.Screen?, bool> _apply;
     private WinForms.Screen? _screen;
@@ -40,16 +40,16 @@ internal sealed class HudDisplayMonitor : IDisposable
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs args)
     {
-        _ = _poll.Dispatcher.InvokeAsync(() => Check());
+        _ = _poll.Dispatcher.InvokeAsync(() => Check(force: true));
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs args)
     {
         if (args.Mode == PowerModes.Resume)
-            _ = _poll.Dispatcher.InvokeAsync(() => Check());
+            _ = _poll.Dispatcher.InvokeAsync(() => Check(force: true));
     }
 
-    private void Check(bool confirm = false)
+    private void Check(bool confirm = false, bool force = false)
     {
         if (!_poll.IsEnabled)
             return;
@@ -62,6 +62,10 @@ internal sealed class HudDisplayMonitor : IDisposable
 
             return;
         }
+
+        if (!force && !_debounce.IsEnabled && screen?.DeviceName == _screen?.DeviceName &&
+            screen?.Bounds == _screen?.Bounds && screen?.Primary == _screen?.Primary)
+            return;
 
         Apply(screen);
     }

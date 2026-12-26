@@ -21,6 +21,12 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet test MagicCenterHub.sln -c Release --nologo
+
       - name: Publish and package
         shell: pwsh
         env:

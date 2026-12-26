@@ -1,0 +1,84 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -NonInteractive -File \"C:/MagicCenterHub/hooks/send-hook.ps1\" -LedMode 2 -NoNotify"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -NonInteractive -File \"C:/MagicCenterHub/hooks/send-hook.ps1\" -LedMode 2 -NoNotify"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -NonInteractive -File \"C:/MagicCenterHub/hooks/send-hook.ps1\" -LedMode 4 -NoNotify"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -NonInteractive -File \"C:/MagicCenterHub/hooks/send-hook.ps1\" -LedMode 3 -NoNotify"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -NonInteractive -File \"C:/MagicCenterHub/hooks/send-hook.ps1\" -LedMode 5 -NoNotify"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -NonInteractive -File \"C:/MagicCenterHub/hooks/send-hook.ps1\" -LedMode 17 -NoNotify"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -NonInteractive -File \"C:/MagicCenterHub/hooks/send-hook.ps1\" -LedMode 17 -NoNotify"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -NonInteractive -File \"C:/MagicCenterHub/hooks/send-hook.ps1\" -Notification"
+          }
+        ]
+      }
+    ]
+  }
+}

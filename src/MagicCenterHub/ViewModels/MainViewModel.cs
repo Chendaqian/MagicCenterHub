@@ -1,9 +1,7 @@
-using MagicCenterHub.Effects;
 using MagicCenterHub.Models;
 using MagicCenterHub.Services;
 using System.ComponentModel;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace MagicCenterHub.ViewModels;
 
@@ -14,19 +12,14 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, PropertyChangedEventArgs> PropertyChangedArgs = new();
 
-    private readonly Settings _settings;
+    private Settings _settings;
     private Brush _healthyBrush;
     private Brush _warningBrush;
     private Brush _criticalBrush;
     private Brush _mutedBrush;
     private bool _hasHardwareData;
     private HardwareData _hwData = new();
-    private LedMode _currentLedMode = LedMode.BothOff;
-    private ILedEffect _ledEffect;
-    private DateTime _ledStartTime = DateTime.Now;
-    private DispatcherTimer? _ledIdleTimer;
-    private DateTime? _ledPausedAt;
-    private bool _resumeIdleTimer;
+    private readonly LedController _led;
 
     // LED 颜色
     private Color _ledGreen = Colors.Black;
@@ -105,17 +98,20 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
         ThemeService.ThemeChanged += OnThemeChanged;
 
-        // 应用默认灯效
-        LedMode defaultMode = (LedMode)settings.DefaultLedMode;
-        if (settings.DefaultLedMode >= 0 && settings.DefaultLedMode <= 19)
+        _led = new LedController(settings, color =>
         {
-            _currentLedMode = defaultMode;
-        }
-        _ledEffect = LedEffectFactory.Create(_currentLedMode);
+            LedGreen = color.Green;
+            LedRed = color.Red;
+            LedYellow = color.Yellow;
+        });
+    }
 
-        // 初始化空闲恢复定时器
-        _ledIdleTimer = new DispatcherTimer();
-        _ledIdleTimer.Tick += OnLedIdleTimeout;
+    internal void ApplySettings(Settings settings)
+    {
+        _settings = settings;
+        _led.ApplySettings(settings);
+        if (_hasHardwareData)
+            UpdateHardwareData(_hwData);
     }
 
     private void OnThemeChanged(ThemePalette palette)
@@ -280,93 +276,15 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>
     /// 切换 LED 灯效模式
     /// </summary>
-    public void SetLedMode(LedMode mode)
-    {
-        _currentLedMode = mode;
-        _ledEffect = LedEffectFactory.Create(mode);
-        _ledStartTime = _ledPausedAt ?? DateTime.Now;
-        ResetLedIdleTimer();
-    }
+    public void SetLedMode(LedMode mode) => _led.SetMode(mode);
 
-    /// <summary>
-    /// 重置 LED 空闲恢复定时器
-    /// </summary>
-    private void ResetLedIdleTimer()
-    {
-        if (_ledIdleTimer == null)
-            return;
+    internal void PauseLed() => _led.Pause();
 
-        _ledIdleTimer.Stop();
-        if (_ledPausedAt.HasValue)
-        {
-            _resumeIdleTimer = true;
-            return;
-        }
+    internal void ResumeLed() => _led.Resume();
 
-        if (_settings.LedIdleRestoreSeconds <= 0)
-            return;
+    internal void SetLedVisible(bool visible) => _led.SetVisible(visible);
 
-        TimeSpan remaining = TimeSpan.FromSeconds(_settings.LedIdleRestoreSeconds) - (DateTime.Now - _ledStartTime);
-        _ledIdleTimer.Interval = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
-        _ledIdleTimer.Start();
-    }
-
-    internal void PauseLed()
-    {
-        _ledPausedAt = DateTime.Now;
-        _resumeIdleTimer = _ledIdleTimer?.IsEnabled == true;
-        _ledIdleTimer?.Stop();
-    }
-
-    internal void ResumeLed()
-    {
-        if (_ledPausedAt is not DateTime pausedAt)
-            return;
-
-        _ledStartTime += DateTime.Now - pausedAt;
-        _ledPausedAt = null;
-        if (_resumeIdleTimer)
-            ResetLedIdleTimer();
-    }
-
-    /// <summary>
-    /// LED 空闲超时，恢复为默认灯效
-    /// </summary>
-    private void OnLedIdleTimeout(object? sender, EventArgs e)
-    {
-        _ledIdleTimer?.Stop();
-
-        LedMode defaultMode = (LedMode)_settings.DefaultLedMode;
-        if (_settings.DefaultLedMode >= 0 && _settings.DefaultLedMode <= 19)
-        {
-            _currentLedMode = defaultMode;
-            _ledEffect = LedEffectFactory.Create(defaultMode);
-            _ledStartTime = DateTime.Now;
-        }
-    }
-
-    /// <summary>
-    /// 更新 LED 灯效帧（每帧调用，由 CompositionTarget.Rendering 驱动）
-    /// </summary>
-    public void UpdateLed()
-    {
-        long elapsedMs = (long)(DateTime.Now - _ledStartTime).TotalMilliseconds;
-        LedColor color = _ledEffect.Update(elapsedMs);
-        LedGreen = color.Green;
-        LedRed = color.Red;
-        LedYellow = color.Yellow;
-    }
-
-    /// <summary>
-    /// 处理命名管道 hook 消息：设置灯效
-    /// </summary>
-    public void HandleHookMessage(HookMessage msg)
-    {
-        if (msg.LedMode >= 0 && msg.LedMode <= 19)
-            SetLedMode((LedMode)msg.LedMode);
-        else
-            SetLedMode(LedMode.Taichi);
-    }
+    public void HandleHookMessage(HookMessage msg) => SetLedMode((LedMode)msg.LedMode);
 
     private static string FormatBytesPerSec(double bps)
     {
@@ -726,7 +644,6 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     public void Dispose()
     {
         ThemeService.ThemeChanged -= OnThemeChanged;
-        _ledIdleTimer?.Stop();
-        _ledIdleTimer = null;
+        _led.Dispose();
     }
 }

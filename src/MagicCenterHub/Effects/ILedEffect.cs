@@ -34,7 +34,7 @@ public struct LedColor
 }
 
 /// <summary>
-/// LED 灯效接口，所有 19 种灯效模式均实现此接口
+/// LED 灯效接口，所有 20 种灯效模式均实现此接口
 /// 基于时间戳的非阻塞状态机，与 Arduino millis() 模式一致
 /// </summary>
 public interface ILedEffect
@@ -50,4 +50,14 @@ public interface ILedEffect
     /// <param name="elapsedMs">从灯效启动至今的毫秒数</param>
     /// <returns>当前帧的红绿黄三通道颜色</returns>
     LedColor Update(long elapsedMs);
+
+    /// <summary>
+    /// 距离下一次更新的毫秒数，静态灯效返回 null，渐变按 30 FPS 的绝对时间点调度
+    /// </summary>
+    int? NextUpdateMs(long elapsedMs)
+    {
+        long nextFrame = elapsedMs * 30 / 1000 + 1;
+
+        return (int)((nextFrame * 1000 + 29) / 30 - elapsedMs);
+    }
 }

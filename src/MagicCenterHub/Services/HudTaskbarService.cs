@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Windows.Threading;
 using WinForms = System.Windows.Forms;
 
 namespace MagicCenterHub.Services;
@@ -14,6 +15,21 @@ internal sealed class HudTaskbarService : IDisposable
 
     private (nint Handle, uint ProcessId) _hiddenTaskbar;
     private bool _restoreOnExit;
+    private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromSeconds(3) };
+    private WinForms.Screen? _screen;
+
+    internal HudTaskbarService()
+    {
+        _watch.Tick += OnTick;
+    }
+
+    private void OnTick(object? sender, EventArgs args)
+    {
+        // Explorer 重启或任务栏重新显示时才重新查找窗口。
+        if (_hiddenTaskbar.Handle == 0 || IsWindowVisible(_hiddenTaskbar.Handle) ||
+            GetWindowIdentity(_hiddenTaskbar.Handle) != _hiddenTaskbar)
+            Refresh(_screen, _restoreOnExit);
+    }
 
     public bool HasHiddenTaskbar(WinForms.Screen screen)
     {
@@ -24,6 +40,8 @@ internal sealed class HudTaskbarService : IDisposable
 
     public void Dispose()
     {
+        _watch.Stop();
+        _watch.Tick -= OnTick;
         if (_restoreOnExit)
         {
             Restore();
@@ -38,6 +56,8 @@ internal sealed class HudTaskbarService : IDisposable
 
     public void Refresh(WinForms.Screen? hudScreen, bool restoreOnExit = false)
     {
+        _screen = hudScreen;
+        _watch.IsEnabled = hudScreen is { Primary: false };
         _restoreOnExit = restoreOnExit;
 
         nint handle = 0;

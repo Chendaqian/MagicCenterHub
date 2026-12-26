@@ -6,14 +6,14 @@
 
 Windows 桌面系统监控悬浮窗，实时显示硬件指标 + Claude Code hook LED 灯效指示。
 
-[English](https://github.com/Chendaqian/MagicCenterHub/blob/master/README.md) · [User guide / Wiki]([wiki/wiki.md](https://github.com/Chendaqian/MagicCenterHub/wiki))
+[English](https://github.com/Chendaqian/MagicCenterHub/blob/master/README.md) · [User guide / Wiki](wiki/wiki.md)
 
 [![.NET 8](https://img.shields.io/badge/.NET-8-blue)](https://dotnet.microsoft.com/)
 [![WPF](https://img.shields.io/badge/UI-WPF-purple)](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/)
 [![Windows](https://img.shields.io/badge/Platform-Windows-0078d4)](https://www.microsoft.com/windows)
 [![GitHub Release](https://img.shields.io/github/v/release/ChenDaqian/MagicCenterHub?label=Release)](https://github.com/ChenDaqian/MagicCenterHub/releases/latest)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/ChenDaqian/MagicCenterHub/publish.yml?label=Build)](https://github.com/ChenDaqian/MagicCenterHub/actions/workflows/publish.yml)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE.txt)
 [![GitHub Stars](https://img.shields.io/github/stars/ChenDaqian/MagicCenterHub?style=flat)](https://github.com/ChenDaqian/MagicCenterHub/stargazers)
 [![GitHub Downloads](https://img.shields.io/github/downloads/ChenDaqian/MagicCenterHub/total?style=flat)](https://github.com/ChenDaqian/MagicCenterHub/releases/latest)
 [![GitHub Last Commit](https://img.shields.io/github/last-commit/ChenDaqian/MagicCenterHub?style=flat)](https://github.com/ChenDaqian/MagicCenterHub/commits/master)
@@ -67,22 +67,22 @@ Windows 桌面系统监控悬浮窗，实时显示硬件指标 + Claude Code hoo
 | SessionEnd | 17 - 太极 | — |
 | Notification | — | BurntToast Windows 通知 |
 
-> LED 映射在 `hooks/claude-code-settings-example.json` 中配置，应用本身不硬编码事件映射。
+> LED 映射在 [hooks/claude-code-settings-example.json](src/MagicCenterHub/hooks/claude-code-settings-example.json) 中配置，应用本身不硬编码事件映射。
 > 通知事件通过 `Notification` hook 使用 BurntToast 弹出 Windows 通知。
 
 ## 技术栈
 
-- **语言**：C# 7.3 (.NET 8, net8.0-windows)
+- **语言**：C# 12 (.NET 8, net8.0-windows)
 - **UI**：WPF
 - **硬件数据源**：[LibreHardwareMonitorLib，含 Panther Lake 核显温度补丁](tools/Intel358HMonitorTest/README.md)
-- **序列化**：Newtonsoft.Json
+- **序列化**：System.Text.Json
 
 ## 项目结构
 
 ```
 src/MagicCenterHub/
 ├── App.xaml / App.xaml.cs              # 入口：单实例、托盘图标、开机自启
-├── MainWindow.xaml / .cs               # 主窗口：1428x284 布局、LED 动画循环
+├── MainWindow.xaml / .cs               # 主窗口：1426x280 布局、LED 显隐
 ├── SettingsWindow.xaml / .cs           # 设置和 LED 测试
 ├── Utils/
 │   ├── PercentToWidthConverter.cs      # 进度条百分比→宽度转换器
@@ -92,6 +92,11 @@ src/MagicCenterHub/
 │   ├── HardwareData.cs                 # 硬件数据模型
 │   └── LedMode.cs                      # 20 种灯效枚举
 ├── Services/
+│   ├── LedController.cs               # 灯效调度与空闲恢复
+│   ├── WindowPlacement.cs             # 窗口定位与 DPI 转换
+│   ├── TrayMenuService.cs             # 托盘菜单与图标
+│   ├── SettingsValidator.cs           # 配置校验
+│   ├── UpdateService.cs               # 版本检查
 │   ├── SettingsService.cs              # JSON 配置持久化
 │   ├── LibreHardwareProvider.cs        # LibreHardwareMonitor 传感器映射
 │   ├── HardwareMonitorService.cs       # 后台定时采集与唤醒恢复
@@ -117,9 +122,16 @@ src/MagicCenterHub/
 
 | 字段 | 说明 | 默认值 |
 |------|------|--------|
-| WindowLeft | 窗口 X 坐标 | -1499 |
-| WindowTop | 窗口 Y 坐标 | -769 |
+| WindowLeft | 窗口 X 坐标 | -1 |
+| WindowTop | 窗口 Y 坐标 | -1 |
 | WindowTopMost | 窗口置顶 | true |
+| HideHudTaskbar | 隐藏小屏任务栏 | true |
+| RestoreHudTaskbarOnExit | 退出时恢复任务栏 | false |
+| BlockHudCursor | 禁止鼠标进入小屏 | true |
+| AutoStandbyOnHudDisconnect | 小屏断开时待机 | true |
+| Theme | 外观主题 | System |
+| HideLed | 隐藏灯柱并关闭管道 | false |
+| PanelOrder | 监控区块顺序 | Cpu, Gpu, RamPower, DiskNetwork |
 | PollIntervalMs | 硬件采集间隔（毫秒） | 3000 |
 | CpuMaxTempC | CPU 温度上限 | 100 |
 | GpuMaxTempC | GPU 温度上限 | 95 |
@@ -131,7 +143,7 @@ src/MagicCenterHub/
 | DefaultLedMode | 默认 LED 灯效模式（0-19，启动时应用，空闲时恢复） | 17 |
 | LedIdleRestoreSeconds | LED 灯效空闲恢复时间（秒），0 表示不自动恢复 | 600 |
 
-设置窗口包含“通用”“窗口位置”“硬件监控”“LED 灯效”“关于”五个区域。LED 灯效测试位于“LED 灯效”设置下方。
+设置窗口包含“通用”“外观与布局”“窗口位置”“硬件监控”“LED 灯效”“关于”六个区域。LED 灯效测试位于“LED 灯效”设置下方。
 
 ## 前置要求
 
@@ -139,49 +151,22 @@ src/MagicCenterHub/
 2. **管理员权限** — 以管理员身份运行 MagicCenterHub。暂时读不到的指标显示 N/A。
 3. **Lenovo MagicBay HUD** — 副屏小显示器，参见 [Lenovo MagicBay HUD](https://support.lenovo.com/us/zc/accessories/acc500406)
 
-## HUD 自动启动
+## 小屏待机与恢复
 
-当 Lenovo MagicBay HUD 连接时自动启动 MagicCenterHub，断开时自动关闭。
+默认开启「跟随小屏自动待机」。未连接 Lenovo MagicBay HUD 时，程序保留托盘图标并暂停硬件采集和灯效。要在普通屏幕显示，请在托盘的「设置 → 通用」中关闭此项。坐标 `-1` 表示自动定位。
 
-脚本路径：[`Scripts/Monitor-HUD.ps1`](Scripts/Monitor-HUD.ps1)
+显示器变化和系统唤醒会触发检查，另有 15 秒兜底轮询。设置保存时保留上一份可读的 `settings.json.bak`，主文件损坏时自动读取备份。
 
-### 工作原理
+## 验证
 
-1. HUD 拔掉时，Windows 在 `Microsoft-Windows-Kernel-PnP/Device Management` 日志中记录事件 ID 1010（设备移除）
-2. 任务计划程序监听该事件，触发脚本执行
-3. 脚本立即杀掉 MagicCenterHub 进程
-4. 然后每 2 秒轮询一次（最长 120 秒），等待设备重新出现
-5. 检测到设备重新连接后，等待 10 秒完成设备初始化，再启动 MagicCenterHub
-6. 登录触发器会在用户登录时额外检查一次，处理开机时设备已连接的情况
-
-### 创建计划任务（手动）
-
-以**管理员身份**运行 PowerShell：
-
-```powershell
-$AppPath = "D:\Source\Repos\MagicCenterHub\src\MagicCenterHub\bin\Debug\net8.0-windows\MagicCenterHub.exe"
-$ScriptPath = "D:\Source\Repos\MagicCenterHub\Scripts\Monitor-HUD.ps1"
-
-$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ScriptPath`""
-
-# 事件触发器：设备移除时触发（事件 ID 1010）
-$CIMTriggerClass = Get-CimClass -ClassName MSFT_TaskEventTrigger -Namespace Root/Microsoft/Windows/TaskScheduler
-$eventTrigger = New-CimInstance -CimClass $CIMTriggerClass -ClientOnly
-$eventTrigger.Subscription = '<QueryList><Query Id="0" Path="Microsoft-Windows-Kernel-PnP/Device Management"><Select Path="Microsoft-Windows-Kernel-PnP/Device Management">*[System[(EventID=1010)]] and *[EventData[Data[@Name="DeviceInstanceId"] and (Data="USB\VID_17EF&amp;PID_1117\20616172")]]</Select></Query></QueryList>'
-$eventTrigger.Delay = "PT5S"
-$eventTrigger.Enabled = $true
-
-$loginTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::FromSeconds(30))
-
-Register-ScheduledTask -TaskName "Monitor-HUD" -Action $action -Trigger @($eventTrigger, $loginTrigger) -Settings $settings -Force
-```
+在 Windows 上运行 `dotnet test MagicCenterHub.sln -c Release`。测试使用独立管道和临时目录，无需连接小屏。
 
 ## 打包发布
 
 在仓库根目录使用 PowerShell 7 执行。
 
 ```powershell
+$ErrorActionPreference = 'Stop'
 pwsh -File Scripts/Publish-Artifacts.ps1
 ```
 
@@ -198,11 +183,13 @@ ZIP 文件名带版本号，包内顶层目录不带版本号（`MagicCenterHub-
 
 ## 命名管道协议
 
+将示例的 `C:/MagicCenterHub` 替换为解压目录或仓库的 `src/MagicCenterHub` 绝对路径，再把事件合并到现有 [Claude Code Hook 配置](https://code.claude.com/docs/en/hooks)。脚本使用 PowerShell 7。只有通知需要 BurntToast，`-Notification` 从标准输入读取 JSON 的 `message` 字段，不切换灯效。缺失、非整数或越界的灯效编号会被忽略。
+
 - 管道名：`\\.\pipe\ClaudeCodeMagicCenterHub`
 - 消息格式：`{"ledMode": N}`（N = 0-19，灯效模式编号）
-- 测试命令：`powershell -File send-hook.ps1 -LedMode 2`
+- 测试命令：`pwsh -NoProfile -File src/MagicCenterHub/hooks/send-hook.ps1 -LedMode 2 -NoNotify`
 
-> 事件到灯效编号的映射在 `hooks/claude-code-settings-example.json` 中配置。
+> 事件到灯效编号的映射在 [hooks/claude-code-settings-example.json](src/MagicCenterHub/hooks/claude-code-settings-example.json) 中配置。
 
 ## Contributors
 <a href="https://github.com/Chendaqian/MagicCenterHub/graphs/contributors">

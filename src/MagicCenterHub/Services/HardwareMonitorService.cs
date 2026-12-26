@@ -1,6 +1,5 @@
 using MagicCenterHub.Models;
 using Microsoft.Win32;
-using System.Diagnostics;
 using System.Windows.Threading;
 
 namespace MagicCenterHub.Services;
@@ -67,7 +66,7 @@ public sealed class HardwareMonitorService : IDisposable
                 }
                 catch (Exception error)
                 {
-                    Trace.TraceWarning($"硬件采集失败：{error.Message}");
+                    AppLog.Warn($"硬件采集失败：{error.Message}");
                     snapshot = new HardwareData();
                 }
 
@@ -87,7 +86,7 @@ public sealed class HardwareMonitorService : IDisposable
             }
             catch (Exception error)
             {
-                Trace.TraceWarning($"释放硬件传感器失败：{error.Message}");
+                AppLog.Warn($"释放硬件传感器失败：{error.Message}");
             }
         }
     }

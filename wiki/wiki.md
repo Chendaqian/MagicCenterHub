@@ -4,7 +4,7 @@ MagicCenterHub 是一个 Windows 桌面监控悬浮窗，显示 CPU、GPU、内�
 
 [项目主页](../README.md) · [下载程序](https://github.com/Chendaqian/MagicCenterHub/releases) · [版本日志](../CHANGELOG.md) · [中文介绍](../README.zh-CN.md)
 
-本文以 1.1.0 的界面和功能为准。截图中的硬件数值取自一次采样，位置预设使用示例数据。
+部分截图沿用 1.1.0 界面。截图中的硬件数值取自一次采样，位置预设使用示例数据。
 
 ## 下载与启动
 
@@ -17,7 +17,7 @@ MagicCenterHub 是一个 Windows 桌面监控悬浮窗，显示 CPU、GPU、内�
 
 当前版本启动时请求管理员权限。安装 [PawnIO](https://pawnio.eu/) 后，程序可通过自带的 LibreHardwareMonitor 读取受支持的 CPU 和核显温度。1.1.0 起，硬件采集已移除 HWiNFO64 共享内存依赖。
 
-首次打开后，程序会在任务栏通知区域显示图标。窗口找不到时，可在托盘菜单展开主窗口，再用「窗口位置 → Default」移回主屏中央。
+首次打开后，程序会在任务栏通知区域显示图标。未连接 HUD 时默认待机。使用普通显示器时，先从托盘打开「设置 → 通用」，关闭「跟随小屏自动待机」并应用。窗口找不到时，可在托盘菜单展开主窗口，再用「窗口位置 → Default」移回主屏中央。
 
 ## 悬浮窗与托盘
 
@@ -46,7 +46,7 @@ MagicCenterHub 是一个 Windows 桌面监控悬浮窗，显示 CPU、GPU、内�
 
 ## 通用设置
 
-在托盘菜单中选择「设置」。窗口左侧可以切换「通用」「窗口位置」「硬件监控」「LED 灯效」和「关于」。
+在托盘菜单中选择「设置」。窗口左侧可以切换「通用」「外观与布局」「窗口位置」「硬件监控」「LED 灯效」和「关于」。
 
 ![通用设置，包含开机自启动和窗口置顶](Images/settings-general.png)
 
@@ -60,9 +60,13 @@ MagicCenterHub 是一个 Windows 桌面监控悬浮窗，显示 CPU、GPU、内�
 | 恢复默认 | 确认后立即保存默认配置，并清空位置预设 |
 | 关闭按钮或 Esc | 关闭设置窗口 |
 
+## 外观与布局
+
+点击主题可实时预览。关闭窗口时会撤销尚未保存的主题。拖动监控区块可调整排列，点击「应用」或「保存」后生效。
+
 ## 窗口位置与多显示器
 
-程序启动时优先识别 Lenovo MagicBay HUD。未识别到 HUD 时，使用已保存的坐标。未提供有效坐标时，选择尺寸最接近悬浮窗的屏幕。
+程序启动时优先识别 Lenovo MagicBay HUD。未识别到 HUD 且已关闭自动待机时，使用已保存的坐标。未提供有效坐标时，选择尺寸最接近悬浮窗的屏幕。
 
 ![窗口坐标和两条示例位置预设](Images/settings-position.png)
 
@@ -91,6 +95,8 @@ MagicCenterHub 是一个 Windows 桌面监控悬浮窗，显示 CPU、GPU、内�
 
 启动时应用默认灯效 `17 太极`。其他灯效触发后，达到空闲时间会自动恢复默认灯效。空闲恢复时间默认 600 秒，设为 0 可关闭自动恢复。点击预览网格中的按钮，可立即在主窗口查看效果。
 
+开启「隐藏 LED 灯柱」会停止动画和管道监听。隐藏主窗口到托盘时，只保留空闲恢复计时。小屏待机时暂停计时，恢复显示后继续。
+
 要测试 Hook，请先启动 MagicCenterHub，再在仓库根目录用 PowerShell 7 发送一条灯效指令。
 
 ```powershell
@@ -99,6 +105,8 @@ $ErrorActionPreference = 'Stop'
 ```
 
 `2` 对应绿闪。配置 Claude Code 的 Hook 时，把 [send-hook.ps1](../src/MagicCenterHub/hooks/send-hook.ps1) 的绝对路径加入对应事件的命令，并按需指定 `-LedMode`。例如提交提示时用 `2`，等待权限时用 `4`（黄闪），工具失败时用 `3`（红闪），完成时用 `5`（绿亮）。
+
+[示例配置](../src/MagicCenterHub/hooks/claude-code-settings-example.json) 包含八个事件。替换脚本路径后合并到现有配置。通知使用 BurntToast，从标准输入读取消息，不改变灯效。
 
 自定义集成可向命名管道 `\\.\pipe\ClaudeCodeMagicCenterHub` 写入一行 UTF-8 JSON。`ledMode` 的取值为 0 到 19。脚本加 `-EnableLog` 可在 `%TEMP%\magichook-debug.log` 查看发送结果。
 
@@ -114,14 +122,16 @@ $ErrorActionPreference = 'Stop'
 
 ## 配置与常见问题
 
-配置文件位于 `%AppData%\MagicCenterHub\settings.json`。备份或迁移时可先退出程序，再复制这个 JSON 文件。开机自启动单独保存在 Windows 用户启动项中。
+配置文件位于 `%AppData%\MagicCenterHub\settings.json`。每次替换会保留上一份可读取的配置，文件名为 `settings.json.bak`。配置损坏时会尝试载入备份。备份或迁移时可先退出程序，再复制这个 JSON 文件。开机自启动单独保存在 Windows 用户启动项中。
+
+配置读写、硬件采集和命名管道异常可在 `%LocalAppData%\MagicCenterHub\warnings.log` 查看。文件达到 512 KiB 后轮换，保留一份旧日志。
 
 | 现象 | 排查 |
 | --- | --- |
 | 打不开框架依赖版 | 核对 .NET 8 Desktop Runtime 和 x64 架构，或使用自包含版 |
 | CPU 或核显温度显示 `N/A` | 确认 PawnIO 已安装且应用具有管理员权限。358H 核显的采集细节见 [驱动与补丁说明](../tools/Intel358HMonitorTest/README.md) |
 | 悬浮窗跑到副屏外 | 右键托盘图标，在「窗口位置」中选择 `Default` 回到主屏，或选择已有预设 |
-| Hook 执行后灯效没有变化 | 确认程序在运行、脚本路径有效，并用 `-NoNotify` 单独验证灯效；需要时查看 Hook 的本地日志 |
+| Hook 执行后灯效没有变化 | 确认程序在运行、灯柱已开启、脚本路径有效，并用 `-NoNotify` 单独验证灯效；需要时查看 Hook 的本地日志 |
 
 ## 从源码打包
 

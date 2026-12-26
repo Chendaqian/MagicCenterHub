@@ -2,143 +2,149 @@ using System.IO;
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text;
 using System.Text.Json;
 
 namespace MagicCenterHub.Services;
 
-/// <summary>
-/// 命名管道 hook 消息模型
-/// </summary>
 public class HookMessage
 {
-    /// <summary>
-    /// LED 灯效模式编号（0-19）
-    /// </summary>
-    public int LedMode { get; set; }
+    public int LedMode { get; set; } = -1;
 }
 
 /// <summary>
-/// 命名管道监听服务，接收 Claude Code hook 消息
+/// 每条连接接收一行 JSON，慢客户端不阻塞下一条 Hook
 /// </summary>
 public class NamedPipeListenerService : IDisposable
 {
-    private const string PipeName = "ClaudeCodeMagicCenterHub";
+    private readonly string _pipeName;
     private CancellationTokenSource? _cts;
-    private bool _isRunning;
+    private Task _workers = Task.CompletedTask;
 
-    /// <summary>
-    /// 收到 hook 消息时触发
-    /// </summary>
     public event Action<HookMessage>? HookMessageReceived;
 
-    /// <summary>
-    /// 启动管道监听
-    /// </summary>
-    public void Start()
+    public NamedPipeListenerService() : this("ClaudeCodeMagicCenterHub")
     {
-        if (_isRunning)
-            return;
-
-        _isRunning = true;
-        _cts = new CancellationTokenSource();
-        CancellationToken token = _cts.Token;
-        _ = Task.Run(() => ListenLoop(token));
     }
 
-    /// <summary>
-    /// 停止管道监听
-    /// </summary>
-    public void Stop()
+    internal NamedPipeListenerService(string pipeName)
     {
-        if (!_isRunning)
+        _pipeName = pipeName;
+    }
+
+    public void Start()
+    {
+        if (_cts != null)
             return;
 
-        _isRunning = false;
-        CancellationTokenSource? cts = _cts;
+        _cts = new CancellationTokenSource();
+        CancellationToken token = _cts.Token;
+        _workers = Task.Run(() => Task.WhenAll(ListenAsync(token), ListenAsync(token)));
+    }
+
+    public void Stop()
+    {
+        if (_cts == null)
+            return;
+
+        using CancellationTokenSource cts = _cts;
         _cts = null;
-        if (cts != null)
+        cts.Cancel();
+        try
         {
-            cts.Cancel();
-            cts.Dispose();
+            // 后台监听不等待 UI，返回前关闭旧实例，防止快速重启时接到旧连接。
+            _workers.GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+        catch (Exception error)
+        {
+            AppLog.Warn($"停止管道监听失败：{error.Message}");
         }
     }
 
-    private async Task ListenLoop(CancellationToken ct)
+    private async Task ListenAsync(CancellationToken token)
     {
-        while (!ct.IsCancellationRequested)
+        PipeSecurity security = new();
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.WorldSid, null),
+            PipeAccessRights.ReadWrite, AccessControlType.Allow));
+
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        security.AddAccessRule(new PipeAccessRule(identity.User!,
+            PipeAccessRights.CreateNewInstance, AccessControlType.Allow));
+
+        while (!token.IsCancellationRequested)
         {
             try
             {
-                // 设置管道安全属性，允许所有用户连接
-                PipeSecurity pipeSecurity = new PipeSecurity();
-                pipeSecurity.AddAccessRule(new PipeAccessRule(
-                    new SecurityIdentifier(WellKnownSidType.WorldSid, null),
-                    PipeAccessRights.ReadWrite,
-                    AccessControlType.Allow));
-
-                await using NamedPipeServerStream server = NamedPipeServerStreamAcl.Create(
-                    PipeName,
-                    PipeDirection.In,
-                    NamedPipeServerStream.MaxAllowedServerInstances,
-                    PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous,
-                    0, 0, pipeSecurity);
-
-                await server.WaitForConnectionAsync(ct);
-
-                using StreamReader reader = new StreamReader(server, System.Text.Encoding.UTF8);
-                string? line = await reader.ReadLineAsync(ct);
-
-                if (!string.IsNullOrWhiteSpace(line))
-                    ParseMessage(line);
-
-                // 断开连接，准备接受下一个请求
-                server.Disconnect();
+                await using NamedPipeServerStream pipe = NamedPipeServerStreamAcl.Create(
+                    _pipeName, PipeDirection.In, NamedPipeServerStream.MaxAllowedServerInstances,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
+                await pipe.WaitForConnectionAsync(token);
+                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(500);
+                string? line = await ReadMessageAsync(pipe, timeout.Token);
+                if (!token.IsCancellationRequested && ParseMessage(line) is HookMessage message)
+                    HookMessageReceived?.Invoke(message);
             }
             catch (OperationCanceledException)
             {
-                break;
+                // 读取超时只关闭当前连接，停止监听时由循环退出。
             }
-            catch // 管道异常，短暂等待后重试
+            catch (Exception error)
             {
-                try
-                {
-                    await Task.Delay(1000, ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
+                AppLog.Warn($"管道监听失败：{error.Message}");
+                await Task.Delay(250, token);
             }
         }
     }
 
-    private void ParseMessage(string json)
+    private static async Task<string?> ReadMessageAsync(Stream pipe, CancellationToken token)
     {
+        using StreamReader reader = new(pipe, Encoding.UTF8, leaveOpen: true);
+        char[] buffer = new char[1024];
+        int length = 0;
+        while (length < buffer.Length)
+        {
+            int read = await reader.ReadAsync(buffer.AsMemory(length), token);
+            if (read == 0)
+                return new string(buffer, 0, length);
+
+            int end = Array.IndexOf(buffer, '\n', length, read);
+            if (end >= 0)
+                return new string(buffer, 0, end);
+
+            length += read;
+        }
+
+        return null;
+    }
+
+    internal static HookMessage? ParseMessage(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+
         try
         {
             using JsonDocument document = JsonDocument.Parse(json);
             JsonElement root = document.RootElement;
-            int ledMode = root.TryGetProperty("ledMode", out JsonElement modeElement) &&
-                          modeElement.TryGetInt32(out int parsedLedMode)
-                ? parsedLedMode
-                : 0;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("ledMode", out JsonElement element) ||
+                element.ValueKind != JsonValueKind.Number ||
+                !element.TryGetInt32(out int mode) || mode is < 0 or > 19)
+                return null;
 
-            HookMessage msg = new HookMessage
-            {
-                LedMode = ledMode
-            };
-
-            HookMessageReceived?.Invoke(msg);
+            return new HookMessage { LedMode = mode };
         }
-        catch // JSON 解析失败，忽略
+        catch (JsonException)
         {
+            return null;
         }
     }
 
-    /// <summary>
-    /// 停止监听并释放资源
-    /// </summary>
     public void Dispose()
     {
         Stop();

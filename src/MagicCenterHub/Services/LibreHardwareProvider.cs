@@ -1,6 +1,5 @@
 using LibreHardwareMonitor.Hardware;
 using MagicCenterHub.Models;
-using System.Diagnostics;
 
 namespace MagicCenterHub.Services;
 
@@ -31,7 +30,7 @@ internal sealed class LibreHardwareProvider : IDisposable
         }
         catch (Exception error)
         {
-            Trace.TraceWarning($"硬件初始化失败：{error.Message}");
+            AppLog.Warn($"硬件初始化失败：{error.Message}");
         }
     }
 
@@ -56,7 +55,7 @@ internal sealed class LibreHardwareProvider : IDisposable
             }
             catch (Exception error)
             {
-                Trace.TraceWarning($"读取 {device.Name} 失败：{error.Message}");
+                AppLog.Warn($"读取 {device.Name} 失败：{error.Message}");
             }
         }
 

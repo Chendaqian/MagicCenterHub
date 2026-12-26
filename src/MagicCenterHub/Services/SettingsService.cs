@@ -5,50 +5,88 @@ using System.Text.Json;
 namespace MagicCenterHub.Services;
 
 /// <summary>
-/// 配置持久化服务，JSON 文件存储在 %AppData%\MagicCenterHub\settings.json
+/// 同目录原子替换配置，保留最近一次可读取的备份
 /// </summary>
 public static class SettingsService
 {
-    private static readonly string SettingsDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MagicCenterHub");
+    private static readonly string SettingsPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MagicCenterHub", "settings.json");
 
-    private static readonly string SettingsPath = Path.Combine(SettingsDir, "settings.json");
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 
-    /// <summary>
-    /// 加载配置，文件不存在或解析失败时返回默认值
-    /// </summary>
-    public static Settings Load()
+    public static Settings Load() => Load(SettingsPath);
+
+    internal static Settings Load(string path) =>
+        Read(path) ?? Read(path + ".bak") ?? new Settings();
+
+    private static Settings? Read(string path)
     {
-        if (!File.Exists(SettingsPath))
-            return new Settings();
+        if (!File.Exists(path))
+            return null;
 
         try
         {
-            string json = File.ReadAllText(SettingsPath);
-            return JsonSerializer.Deserialize<Settings>(json) ?? new Settings();
+            Settings? settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), JsonOptions);
+
+            return settings == null ? null : SettingsValidator.Normalize(settings);
         }
-        catch
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
-            return new Settings();
+            AppLog.Warn($"读取配置失败 {path}：{error.Message}");
+
+            return null;
         }
     }
 
-    /// <summary>
-    /// 保存配置到文件
-    /// </summary>
-    public static void Save(Settings settings)
+    public static bool Save(Settings settings) => Save(settings, out _);
+
+    internal static bool Save(Settings settings, out string error) => Save(settings, SettingsPath, out error);
+
+    internal static bool Save(Settings settings, string path, out string error)
     {
+        if (SettingsValidator.GetError(settings) is string message)
+        {
+            error = message;
+
+            return false;
+        }
+
+        string temp = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            if (!Directory.Exists(SettingsDir))
-                Directory.CreateDirectory(SettingsDir);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(temp, JsonSerializer.Serialize(settings, JsonOptions));
+            if (File.Exists(path))
+            {
+                // 主文件损坏时，不能用它覆盖可用备份。
+                string? backup = Read(path) != null ? path + ".bak" : null;
+                File.Replace(temp, path, backup);
+            }
+            else
+                File.Move(temp, path);
 
-            string json = JsonSerializer.Serialize(settings, JsonOptions);
-            File.WriteAllText(SettingsPath, json);
+            error = string.Empty;
+
+            return true;
         }
-        catch // 静默失败，不影响主流程
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
+            error = $"保存配置失败：{exception.Message}";
+            AppLog.Warn(error);
+
+            return false;
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temp))
+                    File.Delete(temp);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Warn($"清理临时配置失败：{exception.Message}");
+            }
         }
     }
 }

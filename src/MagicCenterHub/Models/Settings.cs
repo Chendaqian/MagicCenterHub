@@ -3,7 +3,7 @@ namespace MagicCenterHub.Models;
 /// <summary>
 /// 应用配置模型
 /// </summary>
-public class Settings
+public record Settings
 {
     /// <summary>
     /// 窗口 X 坐标（-1 表示自动定位）

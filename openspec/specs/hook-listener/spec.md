@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: 命名管道服务器
-系统 SHALL 在启动时创建命名管道服务器，管道名为 `\\.\pipe\ClaudeCodeMagicCenterHub`。管道 SHALL 支持多个客户端并发连接。
+系统 SHALL 在灯柱启用时创建命名管道服务器，管道名为 `\\.\pipe\ClaudeCodeMagicCenterHub`。管道 SHALL 支持多个客户端并发连接。
 
 #### Scenario: 管道服务器启动
 - **WHEN** 应用启动
@@ -65,7 +65,7 @@
 
 配置项：
 - `DefaultLedMode`：默认灯效模式编号 0-19（默认 17 - 太极）
-- `LedIdleRestoreSeconds`：空闲恢复时间（秒），0 表示不自动恢复（默认 0）
+- `LedIdleRestoreSeconds`：空闲恢复时间（秒），0 表示不自动恢复（默认 600）
 
 #### Scenario: 启动时应用默认灯效
 - **WHEN** 应用启动
@@ -84,6 +84,10 @@
 - **WHEN** `LedIdleRestoreSeconds` 配置为 0
 - **THEN** LED 灯效保持在最后一个设置的模式，不自动恢复
 
+#### Scenario: 动态修改恢复时间
+- **WHEN** 用户保存新的恢复时间
+- **THEN** 当前临时灯效按已过去的有效时间重新计算剩余时间，设为 0 时立即取消原有计时
+
 ### Requirement: 管道通信容错
 系统 SHALL 处理管道通信中的异常情况，包括客户端断开、消息格式错误、管道被占用等。
 
@@ -94,6 +98,10 @@
 #### Scenario: JSON 格式错误
 - **WHEN** 管道收到非 JSON 格式的数据
 - **THEN** 忽略该消息，LED 状态不变，管道继续监听
+
+#### Scenario: 缺少 ledMode 或类型错误
+- **WHEN** 消息缺少编号，或编号为字符串、非整数或空值
+- **THEN** 保持当前灯效和恢复计时不变
 
 #### Scenario: ledMode 超出范围
 - **WHEN** 管道收到 `{"ledMode": 99}`
